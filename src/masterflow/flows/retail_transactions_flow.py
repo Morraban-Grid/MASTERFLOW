@@ -1,23 +1,37 @@
+"""Prefect flow: batch ETL from retail_raw to masterflow_db."""
+from prefect import flow, task
+
 from masterflow.extractors.retail_db_extractor import RetailDBExtractor
-from masterflow.transformers.transactions_transformer import TransactionsTransformer
 from masterflow.loaders.masterflow_db_loader import MasterflowDBLoader
+from masterflow.transformers.transactions_transformer import TransactionsTransformer
+from masterflow.utils.logging import get_logger
+
+logger = get_logger(__name__)
 
 
+@task(retries=2, retry_delay_seconds=10)
+def extract():
+    df = RetailDBExtractor().extract()
+    logger.info("[EXTRACT] Rows extracted: %d", len(df))
+    return df
+
+
+@task
+def transform(df):
+    result = TransactionsTransformer().transform(df)
+    logger.info("[TRANSFORM] Rows after transform: %d", len(result))
+    return result
+
+
+@task(retries=2, retry_delay_seconds=10)
+def load(df) -> None:
+    MasterflowDBLoader(mode="truncate_insert").load(df)
+    logger.info("[LOAD] Data loaded successfully into masterflow_db")
+
+
+@flow(name="retail-transactions-etl")
 def run_retail_transactions_etl() -> None:
-    # 1️ Extract
-    extractor = RetailDBExtractor()
-    df_extracted = extractor.extract()
-    print(f"[EXTRACT] Rows extracted: {len(df_extracted)}")
-
-    # 2️ Transform
-    transformer = TransactionsTransformer()
-    df_transformed = transformer.transform(df_extracted)
-    print(f"[TRANSFORM] Rows after transform: {len(df_transformed)}")
-
-    # 3️ Load
-    loader = MasterflowDBLoader(mode="truncate_insert")
-    loader.load(df_transformed)
-    print("[LOAD] Data loaded successfully into masterflow_db")
+    load(transform(extract()))
 
 
 if __name__ == "__main__":

@@ -1,15 +1,20 @@
-# Entorno virtual
+# Virtual environment
 venv/
+.venv/
 
-# Archivos de configuración de entorno
+# Environment files (secrets)
 .env
+.env.*
+!.env.example
 
-# Datos (simulación de S3)
+# Local data and logs
 data_lake/
+logs/
 
-# Python cache
+# Python
 __pycache__/
 *.pyc
+.pytest_cache/
 
-# Mage temporales
-masterflow_project/pipelines/*/.variables/
+# Go
+producers/go/bin/

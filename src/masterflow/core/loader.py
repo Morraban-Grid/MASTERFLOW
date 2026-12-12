@@ -1,12 +1,11 @@
 from abc import ABC, abstractmethod
+
 import pandas as pd
 
-class Loader(ABC):
 
-    # Contrato base para cualquier cargador de datos
+class Loader(ABC):
+    """Base contract for any data loader."""
 
     @abstractmethod
     def load(self, data: pd.DataFrame) -> None:
-
-        # Recibe un DataFrame de pandas y lo carga en el destino especificado
-        pass
+        """Load a DataFrame into the configured destination."""

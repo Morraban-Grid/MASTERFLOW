@@ -4,8 +4,8 @@ import pytest
 from masterflow.transformers.transactions_transformer import TransactionsTransformer
 
 def _base_valid_dataframe(overrides: dict | None = None) -> pd.DataFrame:
-    # Crea un DataFrame válido base para las pruebas
-    # Permite sobreescribir valores específicos mediante el parámetro overrides
+    # Build a valid base DataFrame for the tests.
+    # Specific values can be overridden through the overrides parameter.
 
     data = {
         "customer_id" : [1],
@@ -52,7 +52,7 @@ def test_invalid_discount_removes_record():
 
     df = _base_valid_dataframe(
         {
-            "discount_applied" : [150.0], # Descuento inválido
+            "discount_applied" : [150.0], # Invalid discount
         }
     )
 

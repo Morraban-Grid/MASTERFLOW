@@ -1,134 +1,100 @@
-# MASTERFLOW — ETL Profesional con Python y PostgreSQL
+# Masterflow-Grid — Real-time Data Engineering Ecosystem
 
-MASTERFLOW es un proyecto **ETL (Extract, Transform, Load)** diseñado con buenas prácticas de **Data Engineering**, enfocado en modularidad, escalabilidad y calidad de datos.
+A containerized data engineering platform that implements a **Medallion Architecture**
+(Bronze → Silver → Gold) to manage end-to-end ETL/ELT pipelines, from real-time event
+ingestion to business-ready aggregates, with full observability.
 
-El objetivo del proyecto es extraer datos de transacciones desde una base de datos PostgreSQL (`retail_raw`), limpiarlos y transformarlos aplicando reglas de negocio, y cargarlos en una base de datos destino (`masterflow_db`), utilizando solo herramientas **100% gratuitas y locales**.
+**Technologies:** Apache Spark (PySpark), Kafka, Go, Python, PostgreSQL, MinIO, Prefect, Prometheus, Grafana
 
-Este proyecto está pensado como **portafolio profesional** y como base sólida para sistemas ETL en entornos reales.
+## Architecture
 
----
+```
+            ┌────────────┐   JSON events   ┌───────┐
+            │ Go producer├────────────────►│ Kafka │
+            └─────┬──────┘                 └───┬───┘
+                  │ /metrics                   │ Spark (PySpark 3.5.0)
+                  ▼                            ▼
+           ┌────────────┐   ┌──────────────────────────────────┐
+           │ Prometheus ├──►│ MinIO (S3): Bronze → Silver → Gold│
+           └─────┬──────┘   └──────────────────────────────────┘
+                 ▼                       ▲ orchestrated by Prefect 2.x
+             Grafana                     │
+                              ┌──────────┴──────────┐
+                              │ PostgreSQL 15       │
+                              │ retail_raw ─ETL─► masterflow_db │
+                              │ metadata / lineage / access control │
+                              └─────────────────────┘
+```
 
-## 🚀 Características principales
+| Layer / component | What it does |
+|---|---|
+| **Go producer** (`producers/go`) | High-concurrency goroutine workers stream retail transactions to Kafka with `acks=all` and expose Prometheus metrics. |
+| **Bronze** | Raw Kafka events parsed to typed Parquet in MinIO, with Kafka metadata kept for traceability. |
+| **Silver** | Validated, deduplicated data with recomputed `total_amount`. |
+| **Gold** | Business-ready daily sales by category and store. |
+| **PostgreSQL 15** | `retail_raw` → `masterflow_db` batch ETL (SQLAlchemy + psycopg2), plus `metadata` schema for datasets, runs and lineage, and a read-only `analyst_ro` role. |
+| **Prefect 2.x** | Flows for the Medallion jobs (`medallion_flow.py`) and the batch ETL (`retail_transactions_flow.py`). |
+| **Prometheus + Grafana** | Metrics scraping and a provisioned producer dashboard. |
 
-- Arquitectura ETL desacoplada (Extract / Transform / Load)
-- Uso de contratos abstractos (patrón profesional)
-- Transformaciones robustas y testeadas
-- Orquestación con Prefect
-- Logging centralizado
-- Tests unitarios con Pytest
-- Compatible con Python 3.12
-- Sin dependencias cloud
+## Project structure
 
----
+```
+masterflow-grid/
+├── docker-compose.yml          # Full local stack
+├── infra/                      # PostgreSQL init, Prometheus and Grafana provisioning
+├── producers/go/               # Go Kafka producer (+ Dockerfile, tests)
+├── src/masterflow/
+│   ├── core/                   # Abstract ETL contracts and pipeline
+│   ├── extractors/ transformers/ loaders/   # Batch ETL implementations
+│   ├── spark/                  # Medallion transformations and Spark jobs
+│   ├── flows/                  # Prefect flows
+│   ├── connections/ config/ utils/
+└── tests/                      # pytest suite
+```
 
-## 🧱 Arquitectura del proyecto
+## Getting started
 
-MASTERFLOW/
-│
-├── src/
-│ └── masterflow/
-│ ├── core/ # Contratos ETL y pipeline
-│ ├── extractors/ # Extracción desde PostgreSQL
-│ ├── transformers/ # Limpieza y reglas de negocio
-│ ├── loaders/ # Carga en base de datos destino
-│ ├── flows/ # Orquestación con Prefect
-│ ├── connections/ # Conexiones reutilizables
-│ ├── config/ # Configuración centralizada
-│ └── utils/ # Utilidades (logging, helpers)
-│
-├── tests/ # Tests unitarios
-├── logs/ # Logs de ejecución
-├── requirements.txt
-├── .env
-└── README.md
+Requirements: Docker + Docker Compose, Python 3.12, Go 1.26+ (only to run Go tests locally). Developed on WSL2 (Ubuntu 24.04).
 
-
----
-
-## 🔄 Flujo ETL
-
-1. **Extract**
-   - Se conecta a PostgreSQL
-   - Lee la tabla `retail_raw.transactions_raw`
-   - Retorna un `pandas.DataFrame`
-
-2. **Transform**
-   - Normaliza nombres de columnas
-   - Convierte tipos de datos
-   - Aplica reglas de negocio:
-     - Validación de descuentos
-     - Re-cálculo de `total_amount`
-     - Eliminación de registros inválidos
-
-3. **Load**
-   - Conecta a `masterflow_db`
-   - Crea o reemplaza la tabla destino
-   - Garantiza idempotencia
-
-4. **Orquestación**
-   - Prefect coordina las tareas
-   - Manejo de retries y logging
-
----
-
-## 🛠️ Stack técnico
-
-- **Lenguaje:** Python 3.12
-- **ETL / Data:** pandas, SQLAlchemy
-- **Base de datos:** PostgreSQL
-- **Orquestación:** Prefect 2
-- **Testing:** Pytest
-- **Configuración:** python-dotenv
-- **Control de versiones:** Git / GitHub
-
----
-
-## ▶️ Cómo ejecutar el proyecto
-
-### 1️⃣ Clonar el repositorio
 ```bash
-git clone https://github.com/tu-usuario/MASTERFLOW.git
-cd MASTERFLOW
+git clone https://github.com/Morraban-Grid/masterflow-grid.git
+cd masterflow-grid
 
-2️⃣ Crear entorno virtual
-python -m venv venv
-source venv/bin/activate  # Linux / Mac
-venv\Scripts\activate     # Windows
+cp .env.example .env        # then fill in your own credentials (never commit .env)
+docker compose up -d --build
 
-3️⃣ Instalar dependencias
+python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
+```
 
-4️⃣ Configurar variables de entorno
-Crear un archivo .env con:
-DB_HOST=localhost
-DB_PORT=5432
-DB_USER=postgres
-DB_PASSWORD=postgres
+Run the pipelines (the producer starts streaming as soon as the stack is up):
 
-5️⃣ Ejecutar tests
-pytest
+```bash
+export PYTHONPATH=src
+python -m masterflow.flows.medallion_flow             # Kafka -> Bronze -> Silver -> Gold
+python -m masterflow.flows.retail_transactions_flow   # retail_raw -> masterflow_db
+```
 
-6️⃣ Ejecutar el flow ETL
-python -m masterflow.flows.retail_transactions_flow
+Service UIs: Spark `:8080`, MinIO console `:9001`, Prometheus `:9090`, Grafana `:3000`.
 
-🧪 Testing
-El proyecto incluye tests unitarios para:
-Conversión de fechas
-Cálculo correcto de totales
-Validación de descuentos
-Eliminación de registros inválidos
-Esto asegura calidad de datos y evita errores silenciosos comunes en ETL.
+## Testing
 
-🎯 Decisiones de diseño
-Separación estricta entre lógica ETL y orquestación
-Uso de contratos abstractos para facilitar extensiones
-Transformaciones tolerantes a datos parciales
-Logging centralizado para observabilidad
-Enfoque en claridad y mantenibilidad sobre optimización prematura
+```bash
+pytest                                  # Python (Spark tests need Java 17+)
+cd producers/go && go test ./...        # Go
+```
 
-📈 Posibles mejoras futuras
-Cargas incrementales
-Slowly Changing Dimensions (SCD)
-Validaciones con Great Expectations
-Dockerización
-Integración con herramientas cloud
+## Design decisions
+
+- Strict separation between ETL logic and orchestration.
+- Abstract contracts (`Extractor`, `Transformer`, `Loader`) to make extensions easy.
+- Idempotent loads (truncate + insert in a single transaction).
+- Pure, unit-testable transformation functions for every Medallion layer.
+- No secrets in the repository: all credentials are read from environment variables.
+
+## Roadmap
+
+- Incremental loads and Slowly Changing Dimensions
+- Data quality checks with Great Expectations
+- Structured streaming for the Bronze layer
+- Writing pipeline runs and lineage into the `metadata` schema

@@ -1,47 +1,50 @@
+"""Reusable PostgreSQL connections built with SQLAlchemy and psycopg2."""
 import os
-from sqlalchemy import create_engine
-from sqlalchemy.engine import Engine
-from dotenv import load_dotenv
 
-# Cargamos las variables de entorno desde el archivo .env
+from dotenv import load_dotenv
+from sqlalchemy import create_engine
+from sqlalchemy.engine import URL, Engine
+
+# Load environment variables from the .env file (if present)
 load_dotenv()
 
-def _build_postgres_url(
-        user: str,
-        password: str,
-        host: str,
-        port: str,
-        database: str
-) -> str:
-    # Construye la URL de conexión a PostgreSQL para SQLAlchemy
-    # Retorna un string con el formato:
-    # postgresql+psycopg2://user:password@host:port/database
-    # motor://usuario:contraseña@servidor:puerto/nombre_base_datos
-    return(
-        f"postgresql+psycopg2://{user}:{password}"
-        f"@{host}:{port}/{database}"
+
+def _require_env(name: str) -> str:
+    """Return a required environment variable or fail with a clear message."""
+    value = os.getenv(name)
+    if value is None:
+        raise RuntimeError(f"Missing required environment variable: {name}")
+    return value
+
+
+def _build_postgres_url(user: str, password: str, host: str, port: str, database: str) -> URL:
+    """Build a SQLAlchemy URL (credentials are escaped safely by URL.create)."""
+    return URL.create(
+        drivername="postgresql+psycopg2",
+        username=user,
+        password=password,
+        host=host,
+        port=int(port),
+        database=database,
     )
+
+
+def _engine_from_prefix(prefix: str) -> Engine:
+    url = _build_postgres_url(
+        user=_require_env(f"{prefix}_DB_USER"),
+        password=_require_env(f"{prefix}_DB_PASSWORD"),
+        host=_require_env(f"{prefix}_DB_HOST"),
+        port=_require_env(f"{prefix}_DB_PORT"),
+        database=_require_env(f"{prefix}_DB_NAME"),
+    )
+    return create_engine(url, pool_pre_ping=True)
+
 
 def get_retail_engine() -> Engine:
-    # Crea y retorna un SQLAlchemy Engine para la base de datos de origen (retail_raw)
-    url = _build_postgres_url(
-        user=os.getenv("RETAIL_DB_USER"),
-        password=os.getenv("RETAIL_DB_PASSWORD"),
-        host=os.getenv("RETAIL_DB_HOST"),
-        port=os.getenv("RETAIL_DB_PORT"),
-        database=os.getenv("RETAIL_DB_NAME")
-    )
+    """Engine for the source database (retail_raw)."""
+    return _engine_from_prefix("RETAIL")
 
-    return create_engine(url)
 
 def get_masterflow_engine() -> Engine:
-    # Crea y retorna un SQLAlchemy Engine para la base de datos de destino (masterflow_db)
-    url = _build_postgres_url(
-        user=os.getenv("MASTERFLOW_DB_USER"),
-        password=os.getenv("MASTERFLOW_DB_PASSWORD"),
-        host=os.getenv("MASTERFLOW_DB_HOST"),
-        port=os.getenv("MASTERFLOW_DB_PORT"),
-        database=os.getenv("MASTERFLOW_DB_NAME")
-    )
-    
-    return create_engine(url)
+    """Engine for the target database (masterflow_db)."""
+    return _engine_from_prefix("MASTERFLOW")

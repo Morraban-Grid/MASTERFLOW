@@ -1,0 +1,27 @@
+{
+  "title": "Masterflow Producer",
+  "uid": "masterflow-producer",
+  "schemaVersion": 39,
+  "refresh": "10s",
+  "time": { "from": "now-30m", "to": "now" },
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "Messages per second",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "rate(masterflow_producer_messages_total[1m])", "refId": "A" }]
+    },
+    {
+      "id": 2, "type": "timeseries", "title": "Delivery errors per second",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "rate(masterflow_producer_errors_total[1m])", "refId": "A" }]
+    },
+    {
+      "id": 3, "type": "timeseries", "title": "Kafka write latency p95 (s)",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "histogram_quantile(0.95, rate(masterflow_producer_write_seconds_bucket[1m]))", "refId": "A" }]
+    }
+  ]
+}

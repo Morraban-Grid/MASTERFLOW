@@ -1,14 +1,17 @@
-# Orquestación de workflows (ETL)
+# Workflow orchestration
 prefect==2.*
 
-# Manipulación y transformacación de datos
+# Data manipulation
 pandas>=2.0
 
-# Conexión y abstracción de bases de datos
+# Database abstraction and connectivity
 sqlalchemy>=2.0
 psycopg2-binary>=2.9
 
-# Manejo de variables de entorno
+# Distributed processing (Medallion layers)
+pyspark==3.5.0
+
+# Environment variables
 python-dotenv>=1.0
 
 # Testing

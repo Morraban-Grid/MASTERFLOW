@@ -9,7 +9,7 @@ from masterflow.config.settings import DatabaseSettings
 
 class RetailDBExtractor(Extractor):
     """
-    Extractor concreto que lee datos desde la base de datos retail_raw.
+    Concrete extractor that reads data from the retail_raw database.
     """
 
     def __init__(self) -> None:
@@ -29,7 +29,7 @@ class RetailDBExtractor(Extractor):
                 df = pd.read_sql(query, connection)
         except Exception as exc:
             raise RuntimeError(
-                "Error durante la extracción desde retail_raw.transactions_raw"
+                "Extraction from retail_raw.transactions_raw failed"
             ) from exc
 
         self._validate_dataframe(df)
@@ -37,11 +37,11 @@ class RetailDBExtractor(Extractor):
 
     def _validate_dataframe(self, df: pd.DataFrame) -> None:
         """
-        Valida que el DataFrame extraído tenga estructura mínima esperada.
+        Validate that the extracted DataFrame has the minimum expected structure.
         """
 
         if df.empty:
-            raise ValueError("La tabla de origen está vacía. ETL abortado.")
+            raise ValueError("The source table is empty. ETL aborted.")
 
         expected_columns = {
             "customer_id",
@@ -60,5 +60,5 @@ class RetailDBExtractor(Extractor):
 
         if missing_columns:
             raise ValueError(
-                f"Faltan columnas esperadas en la extracción: {missing_columns}"
+                f"Expected columns missing from extraction: {missing_columns}"
             )

@@ -1,80 +1,58 @@
 import pandas as pd
-from sqlalchemy import text # text es una función para escribir consultas SQL en SQLAlchemy
-from sqlalchemy.engine import Engine # Importamos la clase Engine para tipar el parámetro de la función
+from sqlalchemy import text
+from sqlalchemy.engine import Engine
 
-from masterflow.core.loader import Loader # Importamos la clase Loader base
-from masterflow.connections.postgres import get_masterflow_engine # Importamos la función para obtener la conexión a la base de datos a la cual vamos a cargar
-from masterflow.config.settings import DatabaseSettings # Importamos la clase de configuración de la base de datos
+from masterflow.config.settings import DatabaseSettings
+from masterflow.connections.postgres import get_masterflow_engine
+from masterflow.core.loader import Loader
 
-class MasterflowDBLoader(Loader): # Se trata de una clase que hereda de Loader 
-    # Clase encargada de cargar datos limpios en la base de datos de destino (masterflow_db)
+
+class MasterflowDBLoader(Loader):
+    """Loads clean data into the target database (masterflow_db)."""
 
     def __init__(self, mode: str = "truncate_insert") -> None:
-        self.engine: Engine = get_masterflow_engine() # Inicializamos la conexión a la base de datos de destino
-        self.settings = DatabaseSettings() # Inicializamos la configuración de la base de datos
-        self.mode = mode # Establecemos el modo de carga (por defecto "truncate_insert")
+        self.engine: Engine = get_masterflow_engine()
+        self.settings = DatabaseSettings()
+        self.mode = mode
 
     def load(self, df: pd.DataFrame) -> None:
-        # Carga el DataFrame en la base de datos de destino según el modo de carga configurado
-
+        """Load the DataFrame into the target table using the configured mode."""
         if df.empty:
-            raise ValueError("El DataFrame está vacío. No hay datos para cargar.")
-        
-        if self.mode == "replace":
-            self._replace_table(df)
-        
-        elif self.mode == "append":
-            self._append_data(df)
+            raise ValueError("The DataFrame is empty. There is no data to load.")
 
+        if self.mode == "replace":
+            self._write(df, if_exists="replace")
+        elif self.mode == "append":
+            self._write(df, if_exists="append")
         elif self.mode == "truncate_insert":
             self._truncate_and_insert(df)
-
         else:
-            raise ValueError(f"Modo de carga no soportado: {self.mode}")
-        
+            raise ValueError(f"Unsupported load mode: {self.mode}")
+
     def _truncate_and_insert(self, df: pd.DataFrame) -> None:
+        """Truncate the target table and insert the data in a single transaction.
 
-        # Limpia la tabla de destino y luego inserta los datos del DataFrame
-        # Este método es útil para asegurar que la tabla solo contenga los datos más recientes
-        # Esto garantiza la idempotencia de la carga de datos
-
+        Re-running the load always yields the same final state (idempotent).
+        """
         table_name = f"{self.settings.masterflow_schema}.{self.settings.masterflow_table}"
 
         with self.engine.begin() as connection:
             connection.execute(text(f"TRUNCATE TABLE {table_name}"))
-
             df.to_sql(
                 name=self.settings.masterflow_table,
                 schema=self.settings.masterflow_schema,
                 con=connection,
                 if_exists="append",
                 index=False,
-                method="multi"
+                method="multi",
             )
 
-    def _replace_table(self, df: pd.DataFrame) -> None:
-        # Reemplaza completamente la tabla de destino con los datos del DataFrame
-
+    def _write(self, df: pd.DataFrame, if_exists: str) -> None:
         df.to_sql(
             name=self.settings.masterflow_table,
             schema=self.settings.masterflow_schema,
             con=self.engine,
-            if_exists="replace",
+            if_exists=if_exists,
             index=False,
-            method="multi"
+            method="multi",
         )
-
-    def _append_data(self, df: pd.DataFrame) -> None:
-        # Agrega los datos del DataFrame a la tabla de destino sin eliminar los datos existentes
-        df.to_sql(
-            name=self.settings.masterflow_table,
-            schema=self.settings.masterflow_schema,
-            con=self.engine,
-            if_exists="append",
-            index=False,
-            method="multi"
-        )
-
-    
-
-

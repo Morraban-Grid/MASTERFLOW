@@ -1,17 +1,13 @@
 import pandas as pd
 import numpy as np
 
-from masterflow.core.transformer import Transformer # Importa la clase base Transformer
+from masterflow.core.transformer import Transformer
 
 class TransactionsTransformer(Transformer):
-    # Tranformer encargado de limpiar, tipar y aplicar reglas de negocio sobre
-    # los datos de transacciones financieras.
-
-    # Esta clase hereda de Transformer, que es la clase base para todos los
-    # transformadores en el sistema.
+    """Cleans, types and applies business rules to retail transaction data."""
 
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
-        # Ejecuta todas las transformaciones necesarias sobre el DataFrame de transacciones.
+        """Run every transformation step over the transactions DataFrame."""
 
         df = df.copy()
 
@@ -22,13 +18,9 @@ class TransactionsTransformer(Transformer):
 
         return df
     
-    # Normalización 
     @staticmethod
     def _normalize_column_names(df: pd.DataFrame) -> pd.DataFrame:
-        # Normaliza los nombres de las columnas para evitar inconsistencias:
-        # - minúsculas
-        # - snake_case esto hace que los nombres de las columnas sean consistentes y fáciles de manejar.
-        # - sin caracteres especiales
+        # Normalize column names: lowercase, snake_case, no special characters
 
         df.columns = (
             df.columns
@@ -42,7 +34,7 @@ class TransactionsTransformer(Transformer):
 
     @staticmethod
     def _convert_data_types(df: pd.DataFrame) -> pd.DataFrame:
-        # Convierte las columnas a los tipos de datos correctos
+        # Cast columns to their proper data types
         if "transaction_date" in df.columns:
             df["transaction_date"] = pd.to_datetime(
                 df["transaction_date"],
@@ -64,30 +56,29 @@ class TransactionsTransformer(Transformer):
     
     @staticmethod
     def _apply_business_rules(df: pd.DataFrame) -> pd.DataFrame:
-        # Aplica reglas de negocio definidas para las transacciones financieras.
+        # Apply the business rules defined for retail transactions.
 
-        # Regla 1: El descuento debe estar entre 0 y 100
+        # Rule 1: the discount must be between 0 and 100
         if "discount_applied" in df.columns:
             invalid_discount_mask = (
-                (df["discount_applied"]<0) |
-                (df["discount_applied"]>100)
+                (df["discount_applied"] < 0) |
+                (df["discount_applied"] > 100)
             )
 
             df.loc[invalid_discount_mask, "discount_applied"] = np.nan
 
-        # Recalcular total solo si existen columnas necesarias
-        # Regla 2: Recalcular el total_amount
+        # Rule 2: recompute the total amount (only if the required columns exist)
         required_columns = {"quantity", "price", "discount_applied"}
         if required_columns.issubset(df.columns):
             df["calculated_total_amount"] = (
                 df["quantity"] * df["price"]
-            ) * (1 - df["discount_applied"]/100)
+            ) * (1 - df["discount_applied"] / 100)
 
         return df
     
     @staticmethod
     def _remove_invalid_records(df: pd.DataFrame) -> pd.DataFrame:
-        # Elimina registros que no cumplen criterios mínimos de calidad
+        # Drop records that do not meet the minimum quality criteria
 
         required_for_dropna = [
             col for col in [
@@ -105,10 +96,9 @@ class TransactionsTransformer(Transformer):
             df = df.dropna(subset=required_for_dropna)
 
         if "quantity" in df.columns:
-            df = df[df["quantity"]>0]
+            df = df[df["quantity"] > 0]
 
         if "price" in df.columns:
-            df = df[df["price"]>0]
+            df = df[df["price"] > 0]
 
-        return df 
-
+        return df
