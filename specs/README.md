@@ -19,7 +19,7 @@ and each criterion maps to an automated test.
 | 000 | [Constitution](constitution.md) | Approved |
 | 001 | [Event contract & Go producer](001-event-contract-producer.md) | Implemented |
 | 002 | [Bronze layer](002-bronze.md) | Implemented |
-| 003 | [Silver layer & business rules](003-silver.md) | Draft |
+| 003 | [Silver layer & business rules](003-silver.md) | Implemented |
 | 004 | [Gold layer & serving](004-gold.md) | Draft |
 | 005 | [Orchestration](005-orchestration.md) | Draft |
 | 006 | [Metadata & lineage](006-metadata-lineage.md) | Draft |

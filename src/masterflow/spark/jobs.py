@@ -10,7 +10,8 @@ from masterflow.metadata.store import PostgresMetadataStore
 from masterflow.spark.bronze import run_bronze_incremental
 from masterflow.spark.offsets import OffsetRanges, to_spark_offsets
 from masterflow.spark.session import get_spark
-from masterflow.spark.transformations import to_gold, to_silver
+from masterflow.spark.silver import run_silver_incremental
+from masterflow.spark.transformations import to_gold
 
 DATASET = "transactions"
 
@@ -63,8 +64,13 @@ def run_bronze() -> None:
 
 def run_silver() -> None:
     spark, lake = get_spark("masterflow-silver"), LakeSettings()
-    bronze = spark.read.parquet(lake.path("bronze", DATASET))
-    to_silver(bronze).write.mode("overwrite").partitionBy("transaction_day").parquet(lake.path("silver", DATASET))
+    run_silver_incremental(
+        spark,
+        store=PostgresMetadataStore(get_masterflow_engine()),
+        bronze_path=lake.path("bronze", DATASET),
+        silver_path=lake.path("silver", DATASET),
+        rejected_path=lake.path("silver", f"_rejected/{DATASET}"),
+    )
 
 
 def run_gold() -> None:

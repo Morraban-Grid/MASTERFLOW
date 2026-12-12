@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS metadata.pipeline_runs (
     rows_in        BIGINT,
     rows_out       BIGINT,
     rows_rejected  BIGINT,
+    rows_duplicates BIGINT,
+    watermark      BIGINT,
     started_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     finished_at    TIMESTAMPTZ
 );

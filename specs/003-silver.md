@@ -1,6 +1,6 @@
 # 003 — Silver layer & business rules
 
-Status: Draft
+Status: Implemented
 
 ## Purpose
 Validated, deduplicated, business-correct transactions (`s3a://silver/transactions`).
@@ -26,3 +26,15 @@ This spec is the **single source of truth for business rules** (CON-07).
 - **SLV-AC2** Unit: rejected rows carry the correct `reject_rule`.
 - **SLV-AC3** Integration: running Silver twice on the same Bronze data yields identical output.
 - **SLV-AC4** Unit: the counting invariant of SLV-04 holds on a mixed dataset.
+
+## Implementation notes
+- Rules live in `masterflow/rules/transactions.py` (identifiers, bounds, rounding) and are applied in `masterflow/spark/silver.py`; the batch path reuses the constants (spec 008).
+- Precedence when a record breaks several rules: R4, R1, R2, R3.
+- Watermark: the highest Bronze `run_id` processed, stored in `metadata.pipeline_runs.watermark`; duplicates are stored in `rows_duplicates`.
+- Idempotent merge: valid rows are anti-joined on `event_id`, rejected rows on `(kafka_partition, kafka_offset)`; a retry after a crash therefore adds nothing.
+- Rounding uses Spark's half-up `round`; the batch implementation must match it (parity test in spec 008).
+
+## Verification
+- SLV-AC1/AC2/R6: `tests/test_silver_rules.py`; SLV-AC3/AC4/SLV-01..04: `tests/test_silver_job.py`; metadata: `tests/test_metadata_store.py`.
+- Verified against the real stack: 1,344 Bronze rows -> 1,280 Silver + 64 rejected (R1: 17, R2: 17, R3: 30); no invalid rows and no `total_amount` mismatches in Silver; re-running wrote nothing.
+- Cross-run duplicate collapsing (SLV-R6 against existing Silver) is covered by unit tests only; the producer does not emit duplicates.

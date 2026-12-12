@@ -43,6 +43,28 @@ class PostgresMetadataStore:
                     {"t": topic, "p": partition, "o": offset},
                 )
 
+    def get_watermark(self, layer: str) -> int:
+        """Highest upstream run_id already processed by `layer` (0 if none)."""
+        with self.engine.connect() as conn:
+            return int(conn.execute(
+                text("SELECT COALESCE(MAX(watermark), 0) FROM metadata.pipeline_runs "
+                     "WHERE layer = :layer AND status = 'succeeded'"),
+                {"layer": layer},
+            ).scalar_one())
+
+    def complete_layer_run(self, run_id: int, rows_in: int, rows_out: int, rows_rejected: int,
+                           rows_duplicates: int = 0, watermark: int | None = None) -> None:
+        """Close a run of a layer that tracks a watermark instead of Kafka offsets."""
+        with self.engine.begin() as conn:
+            updated = conn.execute(
+                text("UPDATE metadata.pipeline_runs SET status = 'succeeded', rows_in = :i, rows_out = :o, "
+                     "rows_rejected = :r, rows_duplicates = :d, watermark = :w, finished_at = now() "
+                     "WHERE run_id = :id"),
+                {"i": rows_in, "o": rows_out, "r": rows_rejected, "d": rows_duplicates, "w": watermark, "id": run_id},
+            ).rowcount
+            if updated != 1:
+                raise LookupError(f"Unknown run_id: {run_id}")
+
     def fail_run(self, run_id: int) -> None:
         with self.engine.begin() as conn:
             conn.execute(

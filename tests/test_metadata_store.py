@@ -68,3 +68,21 @@ def test_commit_and_completion_are_one_transaction(store):
     with pytest.raises(Exception):
         s.complete_run(999999, "t", {0: 5}, 1, 1, 0)  # unknown run_id -> must roll back
     assert s.get_committed("t") == {}
+
+
+def test_layer_run_records_duplicates_and_watermark(store):
+    s, engine = store
+    assert s.get_watermark("silver") == 0
+    run_id = s.start_run("silver")
+    s.complete_layer_run(run_id, rows_in=10, rows_out=6, rows_rejected=3, rows_duplicates=1, watermark=4)
+    assert s.get_watermark("silver") == 4
+    assert _scalar(engine, "SELECT rows_duplicates FROM metadata.pipeline_runs WHERE run_id=:r", r=run_id) == 1
+
+
+def test_watermark_ignores_failed_runs_and_never_moves_back(store):
+    s, _ = store
+    s.complete_layer_run(s.start_run("silver"), 1, 1, 0, 0, watermark=7)
+    s.fail_run(s.start_run("silver"))
+    s.complete_layer_run(s.start_run("silver"), 0, 0, 0, 0, watermark=None)
+    assert s.get_watermark("silver") == 7
+    assert s.get_watermark("gold") == 0
