@@ -1,0 +1,51 @@
+"""PostgreSQL-backed metadata store: run tracking and Kafka offset checkpoints."""
+from sqlalchemy import text
+from sqlalchemy.engine import Engine
+
+
+class PostgresMetadataStore:
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+
+    def get_committed(self, topic: str) -> dict[int, int]:
+        with self.engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT partition_id, last_committed_offset FROM metadata.kafka_offsets WHERE topic = :t"),
+                {"t": topic},
+            )
+            return {r.partition_id: r.last_committed_offset for r in rows}
+
+    def start_run(self, layer: str) -> int:
+        with self.engine.begin() as conn:
+            return conn.execute(
+                text("INSERT INTO metadata.pipeline_runs (pipeline, layer, status) "
+                     "VALUES (:layer, :layer, 'running') RETURNING run_id"),
+                {"layer": layer},
+            ).scalar_one()
+
+    def complete_run(self, run_id: int, topic: str, new_offsets: dict[int, int],
+                     rows_in: int, rows_out: int, rows_rejected: int) -> None:
+        """Commit offsets and close the run in a single transaction (MET-06)."""
+        with self.engine.begin() as conn:
+            updated = conn.execute(
+                text("UPDATE metadata.pipeline_runs SET status = 'succeeded', rows_in = :i, rows_out = :o, "
+                     "rows_rejected = :r, finished_at = now() WHERE run_id = :id"),
+                {"i": rows_in, "o": rows_out, "r": rows_rejected, "id": run_id},
+            ).rowcount
+            if updated != 1:
+                raise LookupError(f"Unknown run_id: {run_id}")
+            for partition, offset in new_offsets.items():
+                conn.execute(
+                    text("INSERT INTO metadata.kafka_offsets (topic, partition_id, last_committed_offset) "
+                         "VALUES (:t, :p, :o) ON CONFLICT (topic, partition_id) DO UPDATE SET "
+                         "last_committed_offset = GREATEST(metadata.kafka_offsets.last_committed_offset, EXCLUDED.last_committed_offset), "
+                         "updated_at = now()"),
+                    {"t": topic, "p": partition, "o": offset},
+                )
+
+    def fail_run(self, run_id: int) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(
+                text("UPDATE metadata.pipeline_runs SET status = 'failed', finished_at = now() WHERE run_id = :id"),
+                {"id": run_id},
+            )

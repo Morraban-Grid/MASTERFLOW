@@ -4,16 +4,7 @@ import pytest
 
 pytest.importorskip("pyspark")
 
-from pyspark.sql import SparkSession  # noqa: E402
-
 from masterflow.spark.transformations import to_gold, to_silver  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def spark():
-    session = SparkSession.builder.master("local[1]").appName("tests").getOrCreate()
-    yield session
-    session.stop()
 
 
 COLUMNS = [

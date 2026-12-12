@@ -5,22 +5,60 @@ Usage: spark-submit jobs.py <bronze|silver|gold>
 import sys
 
 from masterflow.config.settings import KafkaSettings, LakeSettings
+from masterflow.connections.postgres import get_masterflow_engine
+from masterflow.metadata.store import PostgresMetadataStore
+from masterflow.spark.bronze import run_bronze_incremental
+from masterflow.spark.offsets import OffsetRanges, to_spark_offsets
 from masterflow.spark.session import get_spark
-from masterflow.spark.transformations import parse_bronze, to_gold, to_silver
+from masterflow.spark.transformations import to_gold, to_silver
 
 DATASET = "transactions"
 
 
-def run_bronze() -> None:
-    spark, kafka, lake = get_spark("masterflow-bronze"), KafkaSettings(), LakeSettings()
-    raw = (
+def _kafka_end_offsets(spark, kafka: KafkaSettings) -> dict[int, int]:
+    """Latest (end) offset per partition, read through the JVM Kafka client bundled with Spark."""
+    jvm = spark._jvm
+    props = jvm.java.util.Properties()
+    props.put("bootstrap.servers", kafka.bootstrap_servers)
+    for key in ("key.deserializer", "value.deserializer"):
+        props.put(key, "org.apache.kafka.common.serialization.ByteArrayDeserializer")
+    consumer = jvm.org.apache.kafka.clients.consumer.KafkaConsumer(props)
+    try:
+        partitions = consumer.partitionsFor(kafka.topic)
+        topic_partitions = jvm.java.util.ArrayList()
+        for info in partitions:
+            topic_partitions.add(jvm.org.apache.kafka.common.TopicPartition(kafka.topic, info.partition()))
+        ends = consumer.endOffsets(topic_partitions)
+        return {tp.partition(): int(ends.get(tp)) for tp in topic_partitions}
+    finally:
+        consumer.close()
+
+
+def _kafka_source(spark, kafka: KafkaSettings, ranges: OffsetRanges, latest: dict[int, int]):
+    """Read exactly the given offset ranges from Kafka (start inclusive, end exclusive)."""
+    starting, ending = to_spark_offsets(kafka.topic, ranges, latest)
+    return (
         spark.read.format("kafka")
         .option("kafka.bootstrap.servers", kafka.bootstrap_servers)
         .option("subscribe", kafka.topic)
-        .option("startingOffsets", "earliest")
+        .option("startingOffsets", starting)
+        .option("endingOffsets", ending)
         .load()
     )
-    parse_bronze(raw).write.mode("overwrite").parquet(lake.path("bronze", DATASET))
+
+
+def run_bronze() -> None:
+    spark, kafka, lake = get_spark("masterflow-bronze"), KafkaSettings(), LakeSettings()
+    latest = _kafka_end_offsets(spark, kafka)
+    run_bronze_incremental(
+        spark,
+        source=lambda ranges: _kafka_source(spark, kafka, ranges, latest),
+        latest_offsets=lambda: latest,
+        store=PostgresMetadataStore(get_masterflow_engine()),
+        topic=kafka.topic,
+        bronze_path=lake.path("bronze", DATASET),
+        quarantine_path=lake.path("bronze", f"_quarantine/{DATASET}"),
+    )
 
 
 def run_silver() -> None:

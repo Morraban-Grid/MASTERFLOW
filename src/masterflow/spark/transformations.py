@@ -1,39 +1,6 @@
 """Pure DataFrame transformations for the Silver and Gold layers (easy to unit test)."""
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
-from pyspark.sql.types import DoubleType, IntegerType, StringType, StructField, StructType, TimestampType
-
-# Schema of the JSON events published by the Go producer
-EVENT_SCHEMA = StructType(
-    [
-        StructField("event_id", StringType()),
-        StructField("customer_id", IntegerType()),
-        StructField("product_id", StringType()),
-        StructField("product_category", StringType()),
-        StructField("quantity", IntegerType()),
-        StructField("price", DoubleType()),
-        StructField("discount_applied", DoubleType()),
-        StructField("payment_method", StringType()),
-        StructField("store_location", StringType()),
-        StructField("transaction_date", TimestampType()),
-    ]
-)
-
-
-def parse_bronze(raw: DataFrame) -> DataFrame:
-    """Parse raw Kafka records (binary `value`) into typed columns, keeping Kafka metadata."""
-    return (
-        raw.select(
-            F.from_json(F.col("value").cast("string"), EVENT_SCHEMA).alias("event"),
-            F.col("topic"),
-            F.col("partition"),
-            F.col("offset"),
-            F.col("timestamp").alias("kafka_timestamp"),
-        )
-        .select("event.*", "topic", "partition", "offset", "kafka_timestamp")
-        .withColumn("ingested_at", F.current_timestamp())
-    )
-
 
 def to_silver(bronze: DataFrame) -> DataFrame:
     """Clean Bronze data: drop invalid rows, deduplicate and compute the total amount."""

@@ -32,34 +32,8 @@ CREATE TABLE IF NOT EXISTS public.cleaned_transactions (
     calculated_total_amount NUMERIC(14, 2)
 );
 
--- Metadata and lineage
-CREATE SCHEMA IF NOT EXISTS metadata;
-
-CREATE TABLE IF NOT EXISTS metadata.datasets (
-    dataset_id  SERIAL PRIMARY KEY,
-    name        TEXT NOT NULL UNIQUE,
-    layer       TEXT NOT NULL CHECK (layer IN ('source', 'bronze', 'silver', 'gold', 'warehouse')),
-    location    TEXT NOT NULL,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS metadata.pipeline_runs (
-    run_id       BIGSERIAL PRIMARY KEY,
-    pipeline     TEXT NOT NULL,
-    status       TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed')),
-    rows_in      BIGINT,
-    rows_out     BIGINT,
-    started_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-    finished_at  TIMESTAMPTZ
-);
-
-CREATE TABLE IF NOT EXISTS metadata.lineage (
-    lineage_id        BIGSERIAL PRIMARY KEY,
-    run_id            BIGINT REFERENCES metadata.pipeline_runs (run_id),
-    source_dataset_id INTEGER NOT NULL REFERENCES metadata.datasets (dataset_id),
-    target_dataset_id INTEGER NOT NULL REFERENCES metadata.datasets (dataset_id),
-    recorded_at       TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+-- Metadata, run tracking and Kafka offsets
+\i /sql/metadata.sql
 
 -- Access control: read-only role for analysts (no login; grant it to real users)
 DO $$
