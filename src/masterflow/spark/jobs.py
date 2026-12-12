@@ -11,7 +11,8 @@ from masterflow.spark.bronze import run_bronze_incremental
 from masterflow.spark.offsets import OffsetRanges, to_spark_offsets
 from masterflow.spark.session import get_spark
 from masterflow.spark.silver import run_silver_incremental
-from masterflow.spark.transformations import to_gold
+from masterflow.serving.gold_publisher import PostgresGoldPublisher
+from masterflow.spark.gold import run_gold_incremental
 
 DATASET = "transactions"
 
@@ -75,8 +76,14 @@ def run_silver() -> None:
 
 def run_gold() -> None:
     spark, lake = get_spark("masterflow-gold"), LakeSettings()
-    silver = spark.read.parquet(lake.path("silver", DATASET))
-    to_gold(silver).write.mode("overwrite").parquet(lake.path("gold", "daily_sales"))
+    engine = get_masterflow_engine()
+    run_gold_incremental(
+        spark,
+        store=PostgresMetadataStore(engine),
+        publisher=PostgresGoldPublisher(engine),
+        silver_path=lake.path("silver", DATASET),
+        gold_path=lake.path("gold", "").rstrip("/"),
+    )
 
 
 JOBS = {"bronze": run_bronze, "silver": run_silver, "gold": run_gold}

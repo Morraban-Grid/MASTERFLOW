@@ -1,6 +1,6 @@
 # 004 — Gold layer & serving
 
-Status: Draft
+Status: Implemented
 
 ## Purpose
 Business-ready aggregates, stored in MinIO and **published to PostgreSQL** (`masterflow_db`) for consumption.
@@ -22,3 +22,14 @@ Business-ready aggregates, stored in MinIO and **published to PostgreSQL** (`mas
 - **GLD-AC2** Unit: reconciliation GLD-02 holds on a randomized dataset.
 - **GLD-AC3** Integration (PostgreSQL service): publishing twice leaves identical rows and no duplicates.
 - **GLD-AC4** E2E: `SELECT` as `analyst_ro` on `gold.daily_sales` succeeds; `INSERT` fails.
+
+## Implementation notes
+- Incremental by Silver `silver_run_id` watermark (stored in `metadata.pipeline_runs`). `daily_sales` is recomputed for every transaction day touched by new Silver rows, from all rows of that day, and written with dynamic partition overwrite, so late data is handled.
+- `customer_summary` is fully recomputed on each run (a cheap aggregation by customer) and overwritten.
+- Reconciliation (GLD-02) runs inside the job for the recomputed days and aborts the run before anything is written if Silver and Gold disagree (tolerance 0.01).
+- Publication sends the (small) aggregates from the Spark driver in one SQLAlchemy transaction per dataset; for much larger Gold tables this should move to a JDBC write into a staging table.
+- DDL: `infra/postgres/sql/roles.sql` (analyst_ro) and `gold.sql`; login credentials for the role are part of spec 006.
+
+## Verification
+- GLD-AC1/AC2/GLD-01: `tests/test_gold_transformations.py`; job behaviour (GLD-01..04): `tests/test_gold_job.py`; GLD-AC3/AC4/GLD-05: `tests/test_gold_publisher.py` (needs `TEST_DATABASE_URL`).
+- Verified against the real stack: Silver, MinIO and PostgreSQL agree (3,675 transactions, 2,369,412.79 revenue); a second Gold run with no new Silver wrote nothing; `analyst_ro` can `SELECT` and gets `permission denied` on `DELETE`.
