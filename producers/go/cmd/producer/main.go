@@ -1,14 +1,16 @@
 // Command producer streams synthetic retail transactions into Apache Kafka.
 //
 // It runs a pool of concurrent workers (goroutines), each one publishing JSON
-// events, and exposes Prometheus metrics on /metrics.
+// events (contract v1), and exposes Prometheus metrics on /metrics.
 package main
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
-	"math/rand"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -18,31 +20,19 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/segmentio/kafka-go"
+
+	"github.com/Morraban-Grid/masterflow-grid/producers/go/internal/event"
 )
 
-// Transaction is the event schema consumed by the Spark Bronze job.
-type Transaction struct {
-	EventID         string    `json:"event_id"`
-	CustomerID      int       `json:"customer_id"`
-	ProductID       string    `json:"product_id"`
-	ProductCategory string    `json:"product_category"`
-	Quantity        int       `json:"quantity"`
-	Price           float64   `json:"price"`
-	DiscountApplied float64   `json:"discount_applied"`
-	PaymentMethod   string    `json:"payment_method"`
-	StoreLocation   string    `json:"store_location"`
-	TransactionDate time.Time `json:"transaction_date"`
-}
+const (
+	topicPartitions  = 3
+	topicRetentionMs = "604800000" // 7 days
+)
 
 var (
-	categories = []string{"Electronics", "Clothing", "Home", "Toys", "Groceries"}
-	payments   = []string{"Credit Card", "Debit Card", "Cash", "PayPal"}
-	locations  = []string{"New York", "Madrid", "Lima", "Berlin", "Tokyo"}
-
 	published = prometheus.NewCounter(prometheus.CounterOpts{
 		Name: "masterflow_producer_messages_total", Help: "Messages delivered to Kafka."})
 	failed = prometheus.NewCounter(prometheus.CounterOpts{
@@ -66,30 +56,59 @@ func getenvInt(key string, fallback int) int {
 	return fallback
 }
 
-// newTransaction builds a random transaction. A small share is intentionally
-// dirty (invalid discount) so the Silver layer has something to clean.
-func newTransaction(r *rand.Rand) Transaction {
-	discount := float64(r.Intn(31))
-	if r.Intn(20) == 0 {
-		discount = 150
+func getenvRate(key string, fallback float64) float64 {
+	if v, err := strconv.ParseFloat(os.Getenv(key), 64); err == nil && v >= 0 && v <= 1 {
+		return v
 	}
-	return Transaction{
-		EventID:         uuid.NewString(),
-		CustomerID:      1 + r.Intn(5000),
-		ProductID:       "P" + strconv.Itoa(1000+r.Intn(500)),
-		ProductCategory: categories[r.Intn(len(categories))],
-		Quantity:        1 + r.Intn(5),
-		Price:           float64(500+r.Intn(50000)) / 100,
-		DiscountApplied: discount,
-		PaymentMethod:   payments[r.Intn(len(payments))],
-		StoreLocation:   locations[r.Intn(len(locations))],
-		TransactionDate: time.Now().UTC(),
-	}
+	return fallback
 }
 
-func worker(ctx context.Context, wg *sync.WaitGroup, w *kafka.Writer, interval time.Duration) {
+// ensureTopic creates the topic explicitly (EVT-07), retrying until Kafka is ready.
+// Creating an existing topic is not an error.
+func ensureTopic(ctx context.Context, broker, topic string) error {
+	var lastErr error
+	for attempt := 0; attempt < 30; attempt++ {
+		if lastErr = createTopic(broker, topic); lastErr == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+	return fmt.Errorf("create topic %q: %w", topic, lastErr)
+}
+
+func createTopic(broker, topic string) error {
+	conn, err := kafka.Dial("tcp", broker)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	controller, err := conn.Controller()
+	if err != nil {
+		return err
+	}
+	ctrl, err := kafka.Dial("tcp", net.JoinHostPort(controller.Host, strconv.Itoa(controller.Port)))
+	if err != nil {
+		return err
+	}
+	defer ctrl.Close()
+
+	return ctrl.CreateTopics(kafka.TopicConfig{
+		Topic:             topic,
+		NumPartitions:     topicPartitions,
+		ReplicationFactor: 1,
+		ConfigEntries:     []kafka.ConfigEntry{{ConfigName: "retention.ms", ConfigValue: topicRetentionMs}},
+	})
+}
+
+// worker publishes events until ctx is cancelled. Writes use their own bounded
+// context so that an in-flight message is flushed during shutdown (EVT-05).
+func worker(ctx context.Context, wg *sync.WaitGroup, w *kafka.Writer, gen *event.Generator, interval time.Duration) {
 	defer wg.Done()
-	r := rand.New(rand.NewSource(time.Now().UnixNano()))
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
@@ -98,14 +117,16 @@ func worker(ctx context.Context, wg *sync.WaitGroup, w *kafka.Writer, interval t
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			tx := newTransaction(r)
+			tx := gen.Next()
 			payload, err := json.Marshal(tx)
 			if err != nil {
 				failed.Inc()
 				continue
 			}
+			writeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			start := time.Now()
-			err = w.WriteMessages(ctx, kafka.Message{Key: []byte(tx.EventID), Value: payload})
+			err = w.WriteMessages(writeCtx, kafka.Message{Key: []byte(tx.EventID), Value: payload})
+			cancel()
 			latency.Observe(time.Since(start).Seconds())
 			if err != nil {
 				failed.Inc()
@@ -122,37 +143,48 @@ func main() {
 	topic := getenv("KAFKA_TOPIC", "retail.transactions")
 	workers := getenvInt("PRODUCER_WORKERS", 4)
 	interval := time.Duration(getenvInt("PRODUCER_INTERVAL_MS", 200)) * time.Millisecond
+	dirtyRate := getenvRate("PRODUCER_DIRTY_RATE", 0.05)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	prometheus.MustRegister(published, failed, latency)
 	http.Handle("/metrics", promhttp.Handler())
 	srv := &http.Server{Addr: ":" + getenv("METRICS_PORT", "2112"), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
-		if err := srv.ListenAndServe(); err != http.ErrServerClosed {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("metrics server: %v", err)
 		}
 	}()
+
+	if err := ensureTopic(ctx, brokers[0], topic); err != nil {
+		log.Fatalf("topic setup: %v", err)
+	}
 
 	writer := &kafka.Writer{
 		Addr:         kafka.TCP(brokers...),
 		Topic:        topic,
 		Balancer:     &kafka.Hash{},
-		RequiredAcks: kafka.RequireAll, // reliable delivery
+		RequiredAcks: kafka.RequireAll, // EVT-02: acks=all
 		BatchTimeout: 50 * time.Millisecond,
 	}
-	defer writer.Close()
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	var wg sync.WaitGroup
 	for i := 0; i < workers; i++ {
 		wg.Add(1)
-		go worker(ctx, &wg, writer, interval)
+		gen := event.NewGenerator(time.Now().UnixNano()+int64(i), dirtyRate)
+		go worker(ctx, &wg, writer, gen, interval)
 	}
-	log.Printf("producer started: %d workers -> %s (%s)", workers, topic, strings.Join(brokers, ","))
+	log.Printf("producer started: %d workers -> %s (%s), dirty rate %.2f",
+		workers, topic, strings.Join(brokers, ","), dirtyRate)
 
 	<-ctx.Done()
 	wg.Wait()
-	_ = srv.Shutdown(context.Background())
+	if err := writer.Close(); err != nil {
+		log.Printf("writer close: %v", err)
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(shutdownCtx)
 	log.Println("producer stopped")
 }

@@ -2,11 +2,10 @@
 
 Status: Approved. These principles apply to every spec and every change.
 
-- **CON-01 Free only.** Every tool and service MUST be free and runnable locally
-  (open-source or free community editions, no paid tiers, no cloud accounts, no API keys).
-  Approved stack: Apache Kafka (Confluent community image), Apache Spark, MinIO, PostgreSQL,
-  self-hosted Prefect 2.x server (not Prefect Cloud), Prometheus, Grafana OSS, Go, Python,
-  Docker Compose, GitHub Actions (public repository).
+- **CON-01 Approved stack.** Apache Kafka, Apache Spark (PySpark), MinIO, PostgreSQL, Prefect 2.x
+  (self-hosted server), Prometheus, Grafana, Go, Python and Docker Compose. Adding or replacing a
+  component requires a spec change in the same pull request. No component may require an external
+  account or API key.
 - **CON-02 No secrets in git.** Credentials come only from environment variables / `.env`
   (git-ignored). `.env.example` has empty values. CI MUST fail if a secret pattern is committed.
 - **CON-03 English only.** Code, comments, docs, commits, specs, dashboards and logs.

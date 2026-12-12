@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Morraban-Grid/masterflow-grid/contracts/transaction.v1.schema.json",
+  "title": "RetailTransaction v1",
+  "description": "Retail transaction event published to the retail.transactions Kafka topic. Semantic validity (quantity > 0, price > 0, discount in [0, 100]) is enforced in Silver, not here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id", "customer_id", "product_id", "product_category", "quantity",
+    "price", "discount_applied", "payment_method", "store_location", "transaction_date"
+  ],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "customer_id": { "type": "integer", "minimum": 1 },
+    "product_id": { "type": "string", "minLength": 1 },
+    "product_category": { "type": "string", "minLength": 1 },
+    "quantity": { "type": "integer" },
+    "price": { "type": "number" },
+    "discount_applied": { "type": "number" },
+    "payment_method": { "type": "string", "minLength": 1 },
+    "store_location": { "type": "string", "minLength": 1 },
+    "transaction_date": { "type": "string", "format": "date-time" }
+  }
+}

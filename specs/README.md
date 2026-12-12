@@ -17,7 +17,7 @@ and each criterion maps to an automated test.
 | # | Spec | Status |
 |---|------|--------|
 | 000 | [Constitution](constitution.md) | Approved |
-| 001 | [Event contract & Go producer](001-event-contract-producer.md) | Draft |
+| 001 | [Event contract & Go producer](001-event-contract-producer.md) | Implemented |
 | 002 | [Bronze layer](002-bronze.md) | Draft |
 | 003 | [Silver layer & business rules](003-silver.md) | Draft |
 | 004 | [Gold layer & serving](004-gold.md) | Draft |

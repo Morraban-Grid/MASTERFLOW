@@ -1,6 +1,6 @@
 # 001 — Event contract & Go producer
 
-Status: Draft
+Status: Implemented
 
 ## Purpose
 Define the retail transaction event and the producer that publishes it to Kafka reliably.
@@ -35,3 +35,8 @@ A Schema Registry is intentionally not used (free-only, minimal footprint); the 
 - **EVT-AC1** Go unit tests: 10,000 generated events all validate against the JSON Schema.
 - **EVT-AC2** Go unit test: the dirty-record rate is within ±2 pp of `PRODUCER_DIRTY_RATE` over 10,000 events.
 - **EVT-AC3** E2E: after 30 s, consuming the topic yields ≥ 100 messages with unique `event_id`s.
+
+## Verification
+- EVT-AC1, EVT-AC2, EVT-01: `producers/go/internal/event/event_test.go` (`go test ./...`).
+- EVT-AC3, EVT-07: verified end-to-end with `docker compose up` (2,484 unique events in 3 partitions, retention 7 days).
+- EVT-02/03/05/06: implemented in `producers/go/cmd/producer/main.go`; graceful shutdown confirmed on `docker stop`.

@@ -71,6 +71,7 @@ services:
       KAFKA_TOPIC: ${KAFKA_TOPIC:-retail.transactions}
       PRODUCER_WORKERS: ${PRODUCER_WORKERS:-4}
       PRODUCER_INTERVAL_MS: ${PRODUCER_INTERVAL_MS:-200}
+      PRODUCER_DIRTY_RATE: ${PRODUCER_DIRTY_RATE:-0.05}
     ports: ["2112:2112"]
     restart: on-failure
 
