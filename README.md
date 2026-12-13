@@ -1,5 +1,7 @@
 # Masterflow-Grid — Real-time Data Engineering Ecosystem
 
+[![CI](https://github.com/Morraban-Grid/masterflow-grid/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Morraban-Grid/masterflow-grid/actions/workflows/ci.yml)
+
 A containerized data engineering platform that implements a **Medallion Architecture**
 (Bronze → Silver → Gold) to manage end-to-end ETL/ELT pipelines, from real-time event
 ingestion to business-ready aggregates, with full observability.

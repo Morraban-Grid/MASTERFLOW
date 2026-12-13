@@ -1,0 +1,9 @@
+line-length = 120
+target-version = "py312"
+extend-exclude = ["venv"]
+
+[lint]
+# Real defects (pyflakes F, pycodestyle errors/warnings); style-only rules about line length
+# and short names are not enforced.
+select = ["E", "F", "W"]
+ignore = ["E501", "E731", "E741"]

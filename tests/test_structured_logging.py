@@ -1,6 +1,5 @@
 """OBS-05: structured (JSON) logs carrying level, timestamp, run_id and layer."""
 import json
-import sys
 import uuid
 from datetime import datetime
 
