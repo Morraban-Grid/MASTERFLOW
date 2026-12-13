@@ -26,7 +26,9 @@ and each criterion maps to an automated test.
 | 007 | [Observability](007-observability.md) | Implemented |
 | 008 | [Batch ETL integration (retail_raw)](008-batch-etl.md) | Implemented |
 | 009 | [CI & end-to-end verification](009-ci-e2e.md) | Implemented |
+| 010 | [Roadmap: data quality, dimension history, streaming Bronze](010-roadmap.md) | Draft |
 
 Requirement prefixes: `CON` constitution, `EVT` event, `BRZ` bronze, `SLV` silver, `GLD` gold,
-`ORC` orchestration, `MET` metadata, `OBS` observability, `BAT` batch ETL, `CI` verification.
+`ORC` orchestration, `MET` metadata, `OBS` observability, `BAT` batch ETL, `CI` verification, `DQ` data quality,
+`DIM` dimension history, `STR` streaming.
 Keywords MUST / SHOULD / MAY follow RFC 2119.

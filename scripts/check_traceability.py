@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""CI-03: fail when an acceptance-criterion ID of the specs appears in no test.
+"""CI-03: fail when an acceptance-criterion ID of an implemented spec appears in no test.
+
+Specs that are still `Draft` or `Approved` are listed as pending but not enforced: their tests are written
+when the work starts (CON-05), so their criteria cannot have tests yet.
 
 Usage: python scripts/check_traceability.py [specs_dir] [tests_dir]
 """
@@ -11,12 +14,23 @@ ID_PATTERN = re.compile(r"\b[A-Z]{2,4}-AC\d+\b")
 TEST_NAME_PATTERN = re.compile(r"(?<![A-Za-z0-9])([A-Z]{2,4})[-_]AC(\d+)(?!\d)")  # IDs as written in test names: EVT_AC3
 
 
-def spec_criteria(specs_dir: Path) -> dict[str, str]:
-    """Map every criterion ID defined in a spec (`- **XXX-ACn**`) to the spec file that defines it."""
+STATUS_PATTERN = re.compile(r"^Status:\s*(\w+)", re.MULTILINE)
+
+
+def spec_criteria(specs_dir: Path, implemented_only: bool = True) -> dict[str, str]:
+    """Map every criterion ID defined in a spec (`- **XXX-ACn**`) to the spec file that defines it.
+
+    With `implemented_only`, specs whose `Status:` is not `Implemented` are skipped (a spec without a
+    status line is treated as implemented, the stricter choice).
+    """
     defined: dict[str, str] = {}
     definition = re.compile(r"^- \*\*(" + ID_PATTERN.pattern + r")\*\*", re.MULTILINE)
     for spec in sorted(specs_dir.glob("[0-9][0-9][0-9]-*.md")):
-        for criterion in definition.findall(spec.read_text(encoding="utf-8")):
+        text = spec.read_text(encoding="utf-8")
+        status = STATUS_PATTERN.search(text)
+        if implemented_only and status and status.group(1) != "Implemented":
+            continue
+        for criterion in definition.findall(text):
             defined.setdefault(criterion, spec.name)
     return defined
 
@@ -43,6 +57,9 @@ def main(argv: list[str]) -> int:
     defined, missing = find_missing(specs_dir, tests_dir)
     covered = len(defined) - len(missing)
     print(f"Acceptance criteria covered by a test: {covered}/{len(defined)} ({100 * covered // max(len(defined), 1)}%)")
+    pending = set(spec_criteria(specs_dir, implemented_only=False)) - set(defined)
+    if pending:
+        print(f"Pending (spec not implemented yet, not enforced): {len(pending)}")
     for criterion in missing:
         print(f"  MISSING {criterion}  ({defined[criterion]})")
     return 1 if missing or not defined else 0

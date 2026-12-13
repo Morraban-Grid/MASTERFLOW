@@ -28,7 +28,7 @@ def test_CI_AC2_every_acceptance_criterion_of_the_specs_is_covered_by_a_test():
 def test_CI_03_the_script_reports_an_untested_criterion(tmp_path):
     (tmp_path / "specs").mkdir()
     (tmp_path / "tests").mkdir()
-    (tmp_path / "specs" / "001-x.md").write_text("- **XXX-AC1** a\n- **XXX-AC2** b\n")
+    (tmp_path / "specs" / "001-x.md").write_text("Status: Implemented\n- **XXX-AC1** a\n- **XXX-AC2** b\n")
     (tmp_path / "tests" / "test_x.py").write_text("def test_XXX_AC1(): ...\n")
     defined, missing = traceability.find_missing(tmp_path / "specs", tmp_path / "tests")
     assert set(defined) == {"XXX-AC1", "XXX-AC2"} and missing == ["XXX-AC2"]
@@ -47,3 +47,14 @@ def test_CI_AC1_example_env_filled_with_throwaway_values_satisfies_the_compose_f
 def test_CI_AC1_the_ci_workflow_runs_the_stack_from_the_generated_env():
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
     assert "scripts/make_ci_env.py" in workflow and "docker compose up" in workflow
+
+
+def test_CI_03_criteria_of_specs_not_yet_implemented_are_not_enforced(tmp_path):
+    (tmp_path / "specs").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "specs" / "001-done.md").write_text("Status: Implemented\n- **AAA-AC1** a\n")
+    (tmp_path / "specs" / "002-next.md").write_text("Status: Draft\n- **BBB-AC1** b\n")
+    (tmp_path / "tests" / "test_a.py").write_text("def test_AAA_AC1(): ...\n")
+    defined, missing = traceability.find_missing(tmp_path / "specs", tmp_path / "tests")
+    assert set(defined) == {"AAA-AC1"} and missing == []
+    assert set(traceability.spec_criteria(tmp_path / "specs", implemented_only=False)) == {"AAA-AC1", "BBB-AC1"}
