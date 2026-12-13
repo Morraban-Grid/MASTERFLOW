@@ -86,7 +86,7 @@ jobs:
       - name: Assert the E2E acceptance criteria (EVT-AC3, ORC-AC3, BRZ-AC4, GLD-AC4, OBS-AC1, OBS-AC2)
         env:
           E2E: "1"
-        run: python -m pytest -q tests/e2e
+        run: python -m pytest -q --noconftest tests/e2e
       - name: Stack logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=200
