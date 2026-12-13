@@ -1,8 +1,8 @@
 # Workflow orchestration
 prefect==2.*
 
-# Data manipulation
-pandas>=2.0
+# Data manipulation. pandas 3 needs SQLAlchemy >= 2.0.42 to read SQL, but Prefect 2.x pins SQLAlchemy < 2.0.36
+pandas>=2.2,<3
 
 # Database abstraction and connectivity
 sqlalchemy>=2.0

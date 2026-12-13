@@ -69,3 +69,15 @@ def test_BAT_01_an_empty_source_is_not_an_error_for_the_scheduled_batch_only():
     extractor.allow_empty = False
     with pytest.raises(ValueError, match="empty"):
         extractor._validate_dataframe(pd.DataFrame())
+
+
+def test_BAT_01_pandas_reads_sql_through_the_installed_sqlalchemy():
+    """Regression: pandas 3 plus Prefect 2's SQLAlchemy < 2.0.36 made read_sql fail inside the runner."""
+    from sqlalchemy import create_engine, text
+
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE t (a INTEGER)"))
+        connection.execute(text("INSERT INTO t VALUES (1), (2)"))
+    with engine.connect() as connection:
+        assert len(pd.read_sql(text("SELECT * FROM t"), connection)) == 2
