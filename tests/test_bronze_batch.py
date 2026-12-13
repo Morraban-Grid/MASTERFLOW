@@ -119,3 +119,10 @@ def test_BAT_01_downstream_silver_is_shared_and_reads_the_batch_rows(spark, lake
     assert (silver.rows_out, silver.rows_rejected) == (2, 1)
     assert set(SILVER_COLUMNS) <= set(out.columns)
     assert spark.read.parquet(str(tmp_path / "rej")).first().reject_rule == "SLV-R3"
+
+
+def test_BAT_01_an_empty_source_succeeds_and_writes_nothing(spark, lake):
+    store = FakeStore()
+    empty = pd.DataFrame(columns=list(_source().columns))
+    result = run_bronze_batch(spark, extract=lambda: empty, store=store, **lake)
+    assert (result.rows_in, result.rows_out) == (0, 0) and store.runs[result.run_id]["status"] == "succeeded"

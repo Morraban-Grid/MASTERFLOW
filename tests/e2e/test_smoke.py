@@ -147,3 +147,28 @@ def test_OBS_AC2_last_success_timestamp_exists_for_all_three_layers_after_a_run(
         return found >= {"bronze", "silver", "gold"}
 
     assert _eventually(layers, timeout=120)
+
+
+def _run_flow(flow_name: str) -> None:
+    _compose("exec", "-T", "spark-runner", "sh", "-c",
+             ". /etc/spark-jars.env && export SPARK_JARS && python -c "
+             f"'from masterflow.flows.medallion_flow import {flow_name}; {flow_name}()'", timeout=900)
+
+
+def test_BAT_01_batch_rows_from_retail_raw_land_in_bronze_and_a_rerun_adds_nothing():
+    import psycopg2
+
+    rows = [(i, f"P{i}", 2, 10.0 + i, f"2026-01-0{i} 10:00:00", "Cash", "Lima", "Toys", 5.0, 0) for i in range(1, 6)]
+    with psycopg2.connect(host="localhost", port=5432, dbname="retail_raw", user=_env("POSTGRES_USER"),
+                          password=_env("POSTGRES_PASSWORD")) as conn, conn.cursor() as cur:
+        cur.executemany("INSERT INTO public.transactions_raw (customer_id, product_id, quantity, price, "
+                        "transaction_date, payment_method, store_location, product_category, discount_applied, "
+                        "total_amount) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
+
+    password = _env("ETL_WRITER_PASSWORD")
+    last = ("SELECT status, rows_in, rows_out FROM metadata.pipeline_runs WHERE layer = 'batch' "
+            "ORDER BY run_id DESC LIMIT 1")
+    _run_flow("batch_ingest")
+    assert _query(last, "etl_writer", password) == [("succeeded", 5, 5)]
+    _run_flow("batch_ingest")
+    assert _query(last, "etl_writer", password) == [("succeeded", 0, 0)]

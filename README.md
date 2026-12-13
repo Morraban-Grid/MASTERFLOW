@@ -87,8 +87,10 @@ python -m masterflow.flows.retail_transactions_flow   # retail_raw -> masterflow
 Service UIs: Spark `:8080` (`SPARK_MASTER_UI_PORT`), Prefect `:4200`, MinIO console `:9001`, Prometheus `:9090`,
 Pushgateway `:9091`, Grafana `:3000`.
 
-The batch path into Bronze is the Spark job `masterflow/spark/jobs.py batch`. It reads `retail_raw` with the
-`RETAIL_DB_*` variables, which the compose `spark-runner` does not set yet, so it is not scheduled by the stack.
+The batch path into Bronze (`retail_raw` rows with `source=batch`) runs as the `batch-ingest` deployment every
+`BATCH_INTERVAL_SECONDS` (default 300 s); Silver and Gold pick the rows up in their next run. Insert data into
+`retail_raw.public.transactions_raw` to feed it. On a database volume created before this change, run
+`GRANT SELECT ON public.transactions_raw TO etl_writer;` in `retail_raw` once.
 
 ## Testing
 
@@ -123,4 +125,3 @@ CI (`.github/workflows/ci.yml`) runs on every push and pull request: lint and un
 - Incremental loads and Slowly Changing Dimensions
 - Data quality checks with Great Expectations
 - Structured streaming for the Bronze layer
-- Schedule the batch path into Bronze in the compose stack (pass `RETAIL_DB_*` to the runner)

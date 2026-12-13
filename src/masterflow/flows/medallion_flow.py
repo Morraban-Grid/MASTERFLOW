@@ -17,13 +17,14 @@ from masterflow.utils.logging import get_logger
 logger = get_logger(__name__)
 
 LAYERS = ("bronze", "silver", "gold")
+BATCH_LAYER = "batch"  # retail_raw -> Bronze (spec 008); runs in its own flow, Silver picks its rows up by watermark
 JOBS_SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "spark", "jobs.py")
 LAYER_TIMEOUT_SECONDS = 1800
 
 
 def build_spark_submit_command(layer: str) -> list[str]:
     """Build the spark-submit command for a Medallion layer."""
-    if layer not in LAYERS:
+    if layer not in (*LAYERS, BATCH_LAYER):
         raise ValueError(f"Unknown Medallion layer: {layer}")
     command = [
         os.getenv("SPARK_SUBMIT", shutil.which("spark-submit") or "spark-submit"),
@@ -104,6 +105,13 @@ def spark_layer(layer: str) -> str:
 @flow(name="medallion-pipeline")
 def medallion_pipeline() -> list[str]:
     return run_pipeline(LAYERS, run_layer=spark_layer, on_failure=mark_open_runs_failed,
+                        on_success=report_layer_metrics)
+
+
+@flow(name="batch-ingest")
+def batch_ingest() -> list[str]:
+    """Land new retail_raw rows in Bronze as a second source (spec 008, BAT-01)."""
+    return run_pipeline((BATCH_LAYER,), run_layer=spark_layer, on_failure=mark_open_runs_failed,
                         on_success=report_layer_metrics)
 
 

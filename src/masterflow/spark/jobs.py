@@ -71,7 +71,7 @@ def run_batch() -> None:
     spark, lake = get_spark("masterflow-batch"), LakeSettings()
     run_bronze_batch(
         spark,
-        extract=RetailDBExtractor().extract,
+        extract=RetailDBExtractor(allow_empty=True).extract,
         store=PostgresMetadataStore(get_masterflow_engine()),
         bronze_path=lake.path("bronze", DATASET),
         quarantine_path=lake.path("bronze", f"_quarantine/{DATASET}"),

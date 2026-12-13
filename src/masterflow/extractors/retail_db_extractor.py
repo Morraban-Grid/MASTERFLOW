@@ -12,7 +12,9 @@ class RetailDBExtractor(Extractor):
     Concrete extractor that reads data from the retail_raw database.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, allow_empty: bool = False) -> None:
+        """`allow_empty`: an empty source returns an empty frame instead of aborting (scheduled batch ingestion)."""
+        self.allow_empty = allow_empty
         self.settings = DatabaseSettings()
         self.engine: Engine = get_retail_engine()
 
@@ -41,6 +43,8 @@ class RetailDBExtractor(Extractor):
         """
 
         if df.empty:
+            if self.allow_empty:
+                return
             raise ValueError("The source table is empty. ETL aborted.")
 
         expected_columns = {

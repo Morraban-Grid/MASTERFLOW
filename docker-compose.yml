@@ -136,6 +136,7 @@ services:
       SPARK_MASTER_URL: spark://spark-master:7077
       SPARK_DRIVER_HOST: spark-runner
       MEDALLION_INTERVAL_SECONDS: ${MEDALLION_INTERVAL_SECONDS:-300}
+      BATCH_INTERVAL_SECONDS: ${BATCH_INTERVAL_SECONDS:-300}
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
@@ -147,6 +148,12 @@ services:
       # Least-privilege role (spec 006): the pipelines never use the superuser
       MASTERFLOW_DB_USER: etl_writer
       MASTERFLOW_DB_PASSWORD: ${ETL_WRITER_PASSWORD:?set in .env}
+      # Batch ingestion (spec 008) reads retail_raw with the same login (SELECT on the source table only)
+      RETAIL_DB_HOST: postgres
+      RETAIL_DB_PORT: 5432
+      RETAIL_DB_NAME: retail_raw
+      RETAIL_DB_USER: etl_writer
+      RETAIL_DB_PASSWORD: ${ETL_WRITER_PASSWORD:?set in .env}
     restart: on-failure
 
   # Receives the metrics that the short-lived pipeline runs push after each layer (OBS-02)

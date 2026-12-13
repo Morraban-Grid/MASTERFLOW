@@ -38,3 +38,8 @@ CREATE TABLE IF NOT EXISTS public.cleaned_transactions (
 \i /sql/metadata.sql
 \i /sql/gold.sql
 \i /sql/grants.sql
+
+-- The batch path (spec 008) reads retail_raw with the same login: SELECT on the source table and nothing else.
+-- Existing volumes do not re-run init scripts: apply this GRANT by hand there.
+\connect retail_raw
+GRANT SELECT ON public.transactions_raw TO etl_writer;

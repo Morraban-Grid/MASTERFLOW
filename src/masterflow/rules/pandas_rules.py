@@ -43,6 +43,9 @@ def add_event_ids(df: pd.DataFrame) -> pd.DataFrame:
     if "event_id" in df.columns:
         return df
     out = df.copy()
+    if out.empty:
+        out.insert(0, "event_id", pd.Series(dtype=object))
+        return out
     columns = [c for c in (*EVENT_COLUMNS, "total_amount") if c in out.columns]
     joined = out[columns].map(lambda v: "" if pd.isna(v) else str(v)).apply("|".join, axis=1)
     digest = joined.map(lambda s: hashlib.sha1(s.encode()).hexdigest()[:16])
