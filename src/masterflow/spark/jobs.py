@@ -1,6 +1,6 @@
 """Spark job entry points: Kafka -> Bronze -> Silver -> Gold (all stored in MinIO).
 
-Usage: spark-submit jobs.py <bronze|silver|gold>
+Usage: spark-submit jobs.py <bronze|batch|silver|gold>
 """
 import sys
 
@@ -63,6 +63,21 @@ def run_bronze() -> None:
     )
 
 
+def run_batch() -> None:
+    """Ingest retail_raw.transactions_raw into Bronze as a second source (spec 008, BAT-01)."""
+    from masterflow.extractors.retail_db_extractor import RetailDBExtractor
+    from masterflow.spark.bronze_batch import run_bronze_batch
+
+    spark, lake = get_spark("masterflow-batch"), LakeSettings()
+    run_bronze_batch(
+        spark,
+        extract=RetailDBExtractor().extract,
+        store=PostgresMetadataStore(get_masterflow_engine()),
+        bronze_path=lake.path("bronze", DATASET),
+        quarantine_path=lake.path("bronze", f"_quarantine/{DATASET}"),
+    )
+
+
 def run_silver() -> None:
     spark, lake = get_spark("masterflow-silver"), LakeSettings()
     run_silver_incremental(
@@ -86,7 +101,7 @@ def run_gold() -> None:
     )
 
 
-JOBS = {"bronze": run_bronze, "silver": run_silver, "gold": run_gold}
+JOBS = {"bronze": run_bronze, "batch": run_batch, "silver": run_silver, "gold": run_gold}
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in JOBS:

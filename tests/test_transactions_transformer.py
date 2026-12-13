@@ -45,7 +45,7 @@ def test_total_amount_is_correctly_calculated():
 
     expected_total = 2 * 100 * (1 - 0.10)
 
-    assert result["calculated_total_amount"].iloc[0] == expected_total
+    assert result["total_amount"].iloc[0] == expected_total
 
 def test_invalid_discount_removes_record():
     transformer = TransactionsTransformer()
@@ -82,21 +82,3 @@ def test_invalid_quantity_or_price_are_removed(quantity, price):
     result = transformer.transform(df)
 
     assert result.empty
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

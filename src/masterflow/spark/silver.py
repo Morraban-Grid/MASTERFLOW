@@ -67,7 +67,7 @@ def dedupe_batch(valid: DataFrame) -> DataFrame:
 
 def _read_or_none(spark: SparkSession, path: str) -> DataFrame | None:
     try:
-        return spark.read.parquet(path)
+        return spark.read.option("mergeSchema", "true").parquet(path)  # Bronze files may predate `source`
     except AnalysisException:
         return None
 

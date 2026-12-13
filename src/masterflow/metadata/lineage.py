@@ -27,6 +27,16 @@ def lineage_for(layer: str) -> list[Edge]:
     bronze = Dataset(f"bronze.{DATASET}", "bronze", lake.path("bronze", DATASET))
     silver = Dataset(f"silver.{DATASET}", "silver", lake.path("silver", DATASET))
 
+    if layer == "batch":
+        retail = Dataset(f"postgres.{db.retail_db_name}.{db.retail_table}", "source",
+                         f"postgresql://{db.retail_db_name}/{db.retail_schema}.{db.retail_table}")
+        return [(retail, bronze)]
+    if layer == "warehouse":
+        retail = Dataset(f"postgres.{db.retail_db_name}.{db.retail_table}", "source",
+                         f"postgresql://{db.retail_db_name}/{db.retail_schema}.{db.retail_table}")
+        cleaned = Dataset(f"warehouse.{db.masterflow_table}", "warehouse",
+                          f"postgresql://{db.masterflow_db_name}/{db.masterflow_schema}.{db.masterflow_table}")
+        return [(retail, cleaned)]
     if layer == "bronze":
         return [(topic, bronze)]
     if layer == "silver":

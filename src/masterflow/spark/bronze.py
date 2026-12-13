@@ -35,7 +35,7 @@ def _typed(field: str) -> F.Column:
     return raw
 
 
-def parse_bronze(raw: DataFrame, run_id: int) -> tuple[DataFrame, DataFrame]:
+def parse_bronze(raw: DataFrame, run_id: int, source: str = "kafka") -> tuple[DataFrame, DataFrame]:
     """Split raw Kafka records (binary `value`) into (valid, quarantine) DataFrames.
 
     Nothing is dropped (BRZ-04): unparseable JSON is quarantined as `invalid_json`, and
@@ -54,6 +54,7 @@ def parse_bronze(raw: DataFrame, run_id: int) -> tuple[DataFrame, DataFrame]:
         .withColumn("ingested_at", F.current_timestamp())
         .withColumn("ingestion_date", F.to_date("ingested_at"))
         .withColumn("run_id", F.lit(run_id).cast("long"))
+        .withColumn("source", F.lit(source))
     )
     typed = parsed.select("*", *[_typed(f).alias(f) for f in EVENT_FIELDS])
 
@@ -66,14 +67,14 @@ def parse_bronze(raw: DataFrame, run_id: int) -> tuple[DataFrame, DataFrame]:
             any_empty = any_empty | (F.col(field) == "")
         any_missing = any_missing | any_empty
 
-    meta = ["kafka_topic", "kafka_partition", "kafka_offset", "kafka_timestamp", "ingested_at", "ingestion_date", "run_id"]
+    meta = ["kafka_topic", "kafka_partition", "kafka_offset", "kafka_timestamp", "ingested_at", "ingestion_date", "run_id", "source"]
 
     valid = typed.filter(F.col("fields").isNotNull() & ~any_missing).select(*EVENT_FIELDS, *meta)
     quarantine = (
         typed.filter(F.col("fields").isNull() | any_missing)
         .withColumn("error_reason", F.when(F.col("fields").isNull(), "invalid_json").otherwise("schema_violation"))
         .select("kafka_topic", "kafka_partition", "kafka_offset", "kafka_timestamp", "raw_payload",
-                "error_reason", "ingested_at", "ingestion_date", "run_id")
+                "error_reason", "ingested_at", "ingestion_date", "run_id", "source")
     )
     return valid, quarantine
 
@@ -82,6 +83,14 @@ def drop_already_ingested(batch: DataFrame, existing: DataFrame) -> DataFrame:
     """Remove rows already present in Bronze, matched on (partition, offset) (BRZ-06)."""
     keys = existing.select("kafka_partition", "kafka_offset")
     return batch.join(keys, on=["kafka_partition", "kafka_offset"], how="left_anti")
+
+
+class LayerStore(Protocol):
+    def start_run(self, layer: str) -> int: ...
+    def complete_layer_run(self, run_id: int, rows_in: int, rows_out: int, rows_rejected: int,
+                           rows_duplicates: int = 0, watermark: int | None = None,
+                           lineage: list[Edge] | None = None) -> None: ...
+    def fail_run(self, run_id: int) -> None: ...
 
 
 class OffsetStore(Protocol):
