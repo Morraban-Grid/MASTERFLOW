@@ -34,24 +34,30 @@ ingestion to business-ready aggregates, with full observability.
 | **Bronze** | Raw Kafka events parsed to typed Parquet in MinIO, with Kafka metadata kept for traceability. |
 | **Silver** | Validated, deduplicated data with recomputed `total_amount`. |
 | **Gold** | Business-ready daily sales by category and store. |
-| **PostgreSQL 15** | `retail_raw` → `masterflow_db` batch ETL (SQLAlchemy + psycopg2), plus `metadata` schema for datasets, runs and lineage, and a read-only `analyst_ro` role. |
+| **PostgreSQL 15** | `retail_raw` source and `masterflow_db`, plus the `metadata` schema (datasets, runs, offsets, lineage) and least-privilege roles (`etl_writer`, read-only `analyst_ro`). |
+| **Batch ETL** | `retail_raw` enters Bronze as a second source (`source=batch`) so Silver and Gold are shared; the direct "warehouse path" into `cleaned_transactions` applies the same rules as Silver. |
 | **Prefect 2.x** | Flows for the Medallion jobs (`medallion_flow.py`) and the batch ETL (`retail_transactions_flow.py`). |
-| **Prometheus + Grafana** | Metrics scraping and a provisioned producer dashboard. |
+| **Prometheus + Grafana** | Scrapes the producer, Kafka, PostgreSQL, MinIO and a Pushgateway (pipeline run metrics); Prefect is probed through `blackbox-exporter`. Alert rules and three provisioned dashboards (Producer, Pipeline health, Infrastructure). |
 
 ## Project structure
 
 ```
 masterflow-grid/
 ├── docker-compose.yml          # Full local stack
-├── infra/                      # PostgreSQL init, Prometheus and Grafana provisioning
+├── specs/                      # Spec-driven development: requirements and acceptance criteria (001-009)
+├── infra/                      # PostgreSQL init, Prometheus (rules, blackbox), Grafana dashboards
 ├── producers/go/               # Go Kafka producer (+ Dockerfile, tests)
 ├── src/masterflow/
 │   ├── core/                   # Abstract ETL contracts and pipeline
 │   ├── extractors/ transformers/ loaders/   # Batch ETL implementations
-│   ├── spark/                  # Medallion transformations and Spark jobs
+│   ├── rules/                  # Business rules (spec 003): constants and the pandas implementation
+│   ├── spark/                  # Bronze, Silver, Gold and the Spark jobs (incl. batch -> Bronze)
 │   ├── flows/                  # Prefect flows
+│   ├── metadata/ observability/ serving/   # Run tracking and lineage, pipeline metrics, Gold publication
 │   ├── connections/ config/ utils/
-└── tests/                      # pytest suite
+├── scripts/                    # Spec traceability check, CI environment generator
+├── .github/workflows/ci.yml    # CI: lint, unit tests, Go, static checks, E2E smoke
+└── tests/                      # pytest suite (tests/e2e needs the running stack)
 ```
 
 ## Getting started
@@ -69,7 +75,8 @@ python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Run the pipelines (the producer starts streaming as soon as the stack is up):
+Once the stack is up the producer streams events and the `spark-runner` container runs the `medallion-pipeline`
+deployment every `MEDALLION_INTERVAL_SECONDS` (default 300 s). To run the flows by hand:
 
 ```bash
 export PYTHONPATH=src
@@ -77,14 +84,31 @@ python -m masterflow.flows.medallion_flow             # Kafka -> Bronze -> Silve
 python -m masterflow.flows.retail_transactions_flow   # retail_raw -> masterflow_db
 ```
 
-Service UIs: Spark `:8080`, MinIO console `:9001`, Prometheus `:9090`, Grafana `:3000`.
+Service UIs: Spark `:8080` (`SPARK_MASTER_UI_PORT`), Prefect `:4200`, MinIO console `:9001`, Prometheus `:9090`,
+Pushgateway `:9091`, Grafana `:3000`.
+
+The batch path into Bronze is the Spark job `masterflow/spark/jobs.py batch`. It reads `retail_raw` with the
+`RETAIL_DB_*` variables, which the compose `spark-runner` does not set yet, so it is not scheduled by the stack.
 
 ## Testing
 
 ```bash
-pytest                                  # Python (Spark tests need Java 17+)
+pytest                                  # Python (Spark tests need Java 17+); E2E tests are skipped
 cd producers/go && go test ./...        # Go
+ruff check .                            # lint (pip install ruff)
+python scripts/check_traceability.py    # every acceptance criterion of the specs has a test
 ```
+
+End-to-end smoke test (the same one CI runs; needs Docker):
+
+```bash
+python scripts/make_ci_env.py           # .env from .env.example with throw-away values (local use only)
+docker compose up -d --build --wait
+E2E=1 pytest --noconftest tests/e2e
+```
+
+CI (`.github/workflows/ci.yml`) runs on every push and pull request: lint and unit tests, Go vet/test,
+`docker compose config`, `promtool`, gitleaks and the E2E smoke job.
 
 ## Design decisions
 
@@ -99,4 +123,4 @@ cd producers/go && go test ./...        # Go
 - Incremental loads and Slowly Changing Dimensions
 - Data quality checks with Great Expectations
 - Structured streaming for the Bronze layer
-- Writing pipeline runs and lineage into the `metadata` schema
+- Schedule the batch path into Bronze in the compose stack (pass `RETAIL_DB_*` to the runner)
