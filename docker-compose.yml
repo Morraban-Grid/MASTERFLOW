@@ -166,6 +166,8 @@ services:
   postgres-exporter:
     image: prometheuscommunity/postgres-exporter:v0.21.1
     container_name: masterflow-postgres-exporter
+    # The wal collector needs pg_ls_waldir (pg_monitor); analyst_ro stays least-privilege, and no dashboard or alert uses it
+    command: ["--no-collector.wal"]
     depends_on:
       postgres: {condition: service_healthy}
     environment:

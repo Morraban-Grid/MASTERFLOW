@@ -145,3 +145,10 @@ def test_OBS_01_compose_defines_the_monitoring_services(service):
 def test_OBS_02_runner_knows_where_the_pushgateway_is():
     compose = _yaml(ROOT / "docker-compose.yml")
     assert compose["services"]["spark-runner"]["environment"]["PUSHGATEWAY_URL"] == "http://pushgateway:9091"
+
+
+def test_OBS_01_postgres_exporter_skips_the_wal_collector_instead_of_widening_analyst_ro():
+    exporter = _yaml(ROOT / "docker-compose.yml")["services"]["postgres-exporter"]
+    assert exporter["command"] == ["--no-collector.wal"]
+    assert exporter["environment"]["DATA_SOURCE_USER"] == "analyst_ro"
+    assert "pg_monitor" not in (ROOT / "infra" / "postgres" / "sql" / "grants.sql").read_text()
