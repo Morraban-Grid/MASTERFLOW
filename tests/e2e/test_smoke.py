@@ -33,7 +33,7 @@ def _env(name: str) -> str:
 
 def _compose(*args: str, timeout: int = 600) -> str:
     done = subprocess.run(["docker", "compose", *args], cwd=ROOT, capture_output=True, text=True, timeout=timeout)
-    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.returncode == 0, f"{done.stdout[-3000:]}\n{done.stderr[-15000:]}"  # job tracebacks come early in stderr
     return done.stdout
 
 
@@ -166,6 +166,12 @@ def test_BAT_01_batch_rows_from_retail_raw_land_in_bronze_and_a_rerun_adds_nothi
                         "total_amount) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
 
     password = _env("ETL_WRITER_PASSWORD")
+    import psycopg2  # isolate access problems (grant, login) from job problems
+
+    with psycopg2.connect(host="localhost", port=5432, dbname="retail_raw", user="etl_writer",
+                          password=password) as conn, conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM public.transactions_raw")
+        assert cur.fetchone()[0] >= 5, "etl_writer cannot read the rows inserted into retail_raw"
     last = ("SELECT status, rows_in, rows_out FROM metadata.pipeline_runs WHERE layer = 'batch' "
             "ORDER BY run_id DESC LIMIT 1")
     _run_flow("batch_ingest")
