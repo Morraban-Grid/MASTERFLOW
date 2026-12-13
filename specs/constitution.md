@@ -3,7 +3,8 @@
 Status: Approved. These principles apply to every spec and every change.
 
 - **CON-01 Approved stack.** Apache Kafka, Apache Spark (PySpark), MinIO, PostgreSQL, Prefect 2.x
-  (self-hosted server), Prometheus, Grafana, Go, Python and Docker Compose. Adding or replacing a
+  (self-hosted server), Prometheus, Grafana, Great Expectations (open-source core, data quality, spec 010),
+  Go, Python and Docker Compose. Adding or replacing a
   component requires a spec change in the same pull request. No component may require an external
   account or API key.
 - **CON-02 No secrets in git.** Credentials come only from environment variables / `.env`

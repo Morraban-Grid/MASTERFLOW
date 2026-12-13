@@ -178,3 +178,11 @@ def test_BAT_01_batch_rows_from_retail_raw_land_in_bronze_and_a_rerun_adds_nothi
     assert _query(last, "etl_writer", password) == [("succeeded", 5, 5)]
     _run_flow("batch_ingest")
     assert _query(last, "etl_writer", password) == [("succeeded", 0, 0)]
+
+
+def test_DQ_AC4_quality_results_exist_for_silver_and_gold_and_all_succeeded(pipeline_run):
+    password = _env("ETL_WRITER_PASSWORD")
+    rows = _query("SELECT split_part(suite, '_', 1) AS layer, count(*), count(*) FILTER (WHERE NOT success) "
+                  "FROM metadata.quality_results GROUP BY 1 ORDER BY 1", "etl_writer", password)
+    assert [r[0] for r in rows] == ["gold", "silver"], rows
+    assert all(r[1] > 0 and r[2] == 0 for r in rows), rows

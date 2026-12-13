@@ -38,3 +38,16 @@ CREATE TABLE IF NOT EXISTS metadata.lineage (
     target_dataset_id INTEGER NOT NULL REFERENCES metadata.datasets (dataset_id),
     recorded_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Data quality outcomes (spec 010): one row per expectation per run.
+CREATE TABLE IF NOT EXISTS metadata.quality_results (
+    result_id   BIGSERIAL PRIMARY KEY,
+    run_id      BIGINT NOT NULL REFERENCES metadata.pipeline_runs (run_id),
+    suite       TEXT NOT NULL,
+    expectation TEXT NOT NULL,
+    severity    TEXT NOT NULL CHECK (severity IN ('error', 'warn')),
+    success     BOOLEAN NOT NULL,
+    observed    BIGINT NOT NULL,
+    failed      BIGINT NOT NULL,
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

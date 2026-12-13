@@ -7,6 +7,7 @@ import sys
 from masterflow.config.settings import KafkaSettings, LakeSettings
 from masterflow.connections.postgres import get_masterflow_engine
 from masterflow.metadata.store import PostgresMetadataStore
+from masterflow.quality.gate import make_gate
 from masterflow.spark.bronze import run_bronze_incremental
 from masterflow.spark.offsets import OffsetRanges, to_spark_offsets
 from masterflow.spark.session import get_spark
@@ -80,9 +81,11 @@ def run_batch() -> None:
 
 def run_silver() -> None:
     spark, lake = get_spark("masterflow-silver"), LakeSettings()
+    store = PostgresMetadataStore(get_masterflow_engine())
     run_silver_incremental(
         spark,
-        store=PostgresMetadataStore(get_masterflow_engine()),
+        store=store,
+        quality=make_gate("silver", store),
         bronze_path=lake.path("bronze", DATASET),
         silver_path=lake.path("silver", DATASET),
         rejected_path=lake.path("silver", f"_rejected/{DATASET}"),
@@ -92,9 +95,11 @@ def run_silver() -> None:
 def run_gold() -> None:
     spark, lake = get_spark("masterflow-gold"), LakeSettings()
     engine = get_masterflow_engine()
+    store = PostgresMetadataStore(engine)
     run_gold_incremental(
         spark,
-        store=PostgresMetadataStore(engine),
+        store=store,
+        quality=make_gate("gold", store),
         publisher=PostgresGoldPublisher(engine),
         silver_path=lake.path("silver", DATASET),
         gold_path=lake.path("gold", "").rstrip("/"),

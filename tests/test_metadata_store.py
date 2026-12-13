@@ -166,3 +166,20 @@ def test_OBS_02_last_run_summary_returns_the_latest_succeeded_run(store):
     s.complete_layer_run(s.start_run("gold"), 99, 9, 0, 0)
 
     assert s.get_last_run_summary("silver") == {"rows_in": 20, "rows_out": 15, "rows_rejected": 4}
+
+
+def test_DQ_04_quality_results_are_stored_per_run(store):
+    """spec 010: one row per expectation, tied to its run."""
+    from masterflow.quality.gate import QualityResult
+
+    store, engine = store
+    run_id = store.start_run("silver")
+    store.record_quality_results(run_id, [
+        QualityResult("silver", "SLV-R1: quantity > 0", "error", True, 10, 0),
+        QualityResult("silver", "payment_method is not null", "warn", False, 10, 2),
+    ])
+    with engine.connect() as conn:
+        rows = conn.execute(text("SELECT expectation, severity, success, observed, failed "
+                                 "FROM metadata.quality_results WHERE run_id = :r ORDER BY result_id"),
+                            {"r": run_id}).all()
+    assert rows == [("SLV-R1: quantity > 0", "error", True, 10, 0), ("payment_method is not null", "warn", False, 10, 2)]

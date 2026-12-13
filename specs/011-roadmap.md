@@ -1,47 +1,27 @@
-# 010 — Roadmap: data quality, dimension history and streaming Bronze
+# 011 — Roadmap: dimension history and streaming Bronze
 
 Status: Draft
 
 ## Purpose
-The next increments after specs 001–009, in priority order. Each track is independently shippable and
+The increments after specs 001–010, in priority order. Each track is independently shippable and
 needs its own `Approved` decision before work starts (workflow in `README.md`).
 
 Already delivered, so not part of this spec: *incremental loads* (Bronze by Kafka offsets, Silver and Gold by
-watermark, specs 002–004) and *pipeline runs and lineage in `metadata`* (spec 006).
+watermark, specs 002–004), *pipeline runs and lineage in `metadata`* (spec 006) and *data quality checks*
+(spec 010, Great Expectations).
 
 | # | Track | Prefix | Value | Cost | Recommendation |
 |---|---|---|---|---|---|
-| 1 | Data quality checks | `DQ` | Catches bad data the unit tests cannot see | Medium | Do first |
-| 2 | Dimension history (SCD type 2) | `DIM` | Point-in-time analysis of product attributes | Medium, needs a producer change | Do second |
-| 3 | Streaming Bronze | `STR` | Latency from ~5 min to seconds | High, conflicts with the batch design | Only if sub-minute latency is a goal |
+| 1 | Dimension history (SCD type 2) | `DIM` | Point-in-time analysis of product attributes | Medium, needs a producer change | Do first |
+| 2 | Streaming Bronze | `STR` | Latency from ~5 min to seconds | High, conflicts with the batch design | Only if sub-minute latency is a goal |
 
 ## Constitution impact
-- **CON-01:** track 1 adds Great Expectations (open-source core; no account, no GX Cloud, telemetry off). Approving this
-  spec amends CON-01 for that single component. If you prefer no new component, `DQ-01..04` can be implemented with
-  plain Spark checks generated from the same rules; the criteria stay the same.
-- **CON-07:** expectations are *generated* from `masterflow/rules/transactions.py`, never retyped.
-- Track 3 changes the "micro-batch, not streaming" decision of spec 002 and would need that spec amended.
+- **CON-07:** the dimension logic reuses the category of the events as written in Silver; no rule is duplicated.
+- Track 2 (streaming) changes the "micro-batch, not streaming" decision of spec 002 and would need that spec amended.
 
 ---
 
-## Track 1 — Data quality (DQ)
-
-### Requirements
-- **DQ-01** After each Silver run, a suite MUST validate the rows written by that run (not the whole lake): mandatory fields not null, `quantity > 0`, `price > 0`, `discount_applied` in [0, 100], `event_id` unique, `total_amount` equal to the SLV-R5 formula.
-- **DQ-02** After each Gold run, a suite MUST check `daily_sales` (`revenue >= 0`, `transactions >= 1`, unique `(transaction_day, product_category, store_location)`) and reconcile `sum(revenue)` with `sum(total_amount)` of Silver for the days processed.
-- **DQ-03** Every expectation has a severity. `error` failures MUST fail the layer run (downstream layers do not run, ORC-03); `warn` failures are only recorded.
-- **DQ-04** Results MUST be stored in `metadata.quality_results` (`run_id`, `suite`, `expectation`, `severity`, `success`, `observed`, `failed`) and exposed as `masterflow_dq_failed_expectations{layer}` through the Pushgateway, with a Prometheus alert when it is above 0.
-- **DQ-05** Validation runs inside the Spark job: no extra service, no network access beyond the stack.
-
-### Acceptance criteria
-- **DQ-AC1** Unit: for each Silver rule, a dataset violating only that rule fails exactly the matching expectation.
-- **DQ-AC2** Unit: the Gold reconciliation fails when a revenue total is altered and passes on consistent data.
-- **DQ-AC3** Integration: an `error` failure leaves the run `failed` and Gold is not executed.
-- **DQ-AC4** E2E: after one pipeline run, `metadata.quality_results` has rows for `silver` and `gold`, all successful.
-
----
-
-## Track 2 — Dimension history, SCD type 2 (DIM)
+## Track 1 — Dimension history, SCD type 2 (DIM)
 
 ### Prerequisite (spec 001 change)
 Today the producer draws `product_category` at random for every event, so a product has no stable category and a
@@ -65,7 +45,7 @@ history table would change version on almost every row. The producer MUST first 
 
 ---
 
-## Track 3 — Streaming Bronze (STR)
+## Track 2 — Streaming Bronze (STR)
 
 ### Why it is last
 Bronze is a Prefect-triggered micro-batch whose offsets are committed in `metadata` in one transaction with the run
@@ -86,6 +66,5 @@ gain is only latency (today, the schedule interval, 5 minutes by default).
 ---
 
 ## Order of work
-1. DQ-01..05, then mark the spec track as implemented.
-2. DIM-00 (producer and spec 001), then DIM-01..04.
-3. STR only after deciding that latency matters; otherwise leave it out and say so here.
+1. DIM-00 (producer and spec 001), then DIM-01..04.
+2. STR only after deciding that latency matters; otherwise leave it out and say so here.

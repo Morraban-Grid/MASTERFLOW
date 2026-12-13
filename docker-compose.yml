@@ -133,6 +133,7 @@ services:
     environment:
       PREFECT_API_URL: http://prefect-server:4200/api
       PUSHGATEWAY_URL: http://pushgateway:9091
+      GX_ANALYTICS_ENABLED: "false"  # Great Expectations: no telemetry (spec 010)
       SPARK_MASTER_URL: spark://spark-master:7077
       SPARK_DRIVER_HOST: spark-runner
       MEDALLION_INTERVAL_SECONDS: ${MEDALLION_INTERVAL_SECONDS:-300}

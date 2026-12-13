@@ -27,3 +27,11 @@ groups:
           severity: warning
         annotations:
           summary: "{{ $labels.layer }}: more than 20% of the rows of the last run were rejected"
+
+      # DQ-04: a data quality expectation failed in the last run of a layer
+      - alert: DataQualityFailed
+        expr: masterflow_dq_failed_expectations > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.layer }}: {{ $value }} data quality expectation(s) failed in the last run"

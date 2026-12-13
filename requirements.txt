@@ -14,6 +14,9 @@ pyspark==3.5.0
 # Environment variables
 python-dotenv>=1.0
 
+# Data quality checks (spec 010); installed without its `spark` extra: PySpark is pinned above
+great-expectations>=1.25,<2
+
 # Observability (metrics pushed to the Pushgateway)
 prometheus-client>=0.20
 

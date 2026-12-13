@@ -88,6 +88,18 @@ class PostgresMetadataStore:
                 raise LookupError(f"Unknown run_id: {run_id}")
             _record_lineage(conn, run_id, lineage)
 
+    def record_quality_results(self, run_id: int, results: list) -> None:
+        """Store the outcome of every data quality expectation of a run (spec 010)."""
+        if not results:
+            return
+        with self.engine.begin() as conn:
+            conn.execute(
+                text("INSERT INTO metadata.quality_results (run_id, suite, expectation, severity, success, observed, failed) "
+                     "VALUES (:run_id, :suite, :expectation, :severity, :success, :observed, :failed)"),
+                [{"run_id": run_id, "suite": r.suite, "expectation": r.expectation, "severity": r.severity,
+                  "success": r.success, "observed": r.observed, "failed": r.failed} for r in results],
+            )
+
     def fail_run(self, run_id: int) -> None:
         with self.engine.begin() as conn:
             conn.execute(

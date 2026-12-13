@@ -1,12 +1,13 @@
 """Silver layer: validated, deduplicated, business-correct transactions (spec 003)."""
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Callable, Protocol
 
 from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 from pyspark.sql.utils import AnalysisException
 
 from masterflow.metadata.lineage import Edge, lineage_for
+from masterflow.quality.expectations import silver_suite
 from masterflow.rules import transactions as rules
 from masterflow.utils.logging import bind_log_context, get_logger
 
@@ -91,9 +92,12 @@ class SilverResult:
 
 
 def run_silver_incremental(
-    spark: SparkSession, *, store: LayerStore, bronze_path: str, silver_path: str, rejected_path: str
+    spark: SparkSession, *, store: LayerStore, bronze_path: str, silver_path: str, rejected_path: str,
+    quality: Callable[[int, list], object] | None = None,
 ) -> SilverResult:
     """Process Bronze runs newer than the watermark and merge them into Silver idempotently.
+
+    `quality(run_id, suites)` (spec 010) validates the new rows before they are written; it raises to fail the run.
 
     Re-processing the same Bronze rows (e.g. a retry after a crash) never duplicates data:
     valid rows are merged by `event_id` and rejected rows by `(partition, offset)`.
@@ -129,6 +133,8 @@ def run_silver_incremental(
         rejected = rejected.cache()
 
         rows_out = deduped.count()
+        if quality is not None and rows_out:
+            quality(run_id, [silver_suite(deduped)])  # spec 010: raises before anything is written
         rows_duplicates = valid_before - rows_out
         rows_rejected = new.count() - valid_before  # rejected rows of this batch, even if already stored
 

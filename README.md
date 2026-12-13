@@ -122,6 +122,6 @@ CI (`.github/workflows/ci.yml`) runs on every push and pull request: lint and un
 
 ## Roadmap
 
-Proposed in [`specs/010-roadmap.md`](specs/010-roadmap.md) (Draft): data quality checks (Great Expectations),
-dimension history (SCD type 2) and, only if latency matters, streaming for the Bronze layer. Incremental
-loads and run/lineage tracking are already delivered.
+Proposed in [`specs/011-roadmap.md`](specs/011-roadmap.md) (Draft): dimension history (SCD type 2) and, only if
+latency matters, streaming for the Bronze layer. Incremental loads, run/lineage tracking and data quality
+checks ([`specs/010-data-quality.md`](specs/010-data-quality.md)) are delivered or in progress.

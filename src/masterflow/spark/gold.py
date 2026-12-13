@@ -1,12 +1,13 @@
 """Gold layer: business-ready aggregates in MinIO, published to PostgreSQL (spec 004)."""
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Callable, Protocol
 
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.utils import AnalysisException
 
 from masterflow.metadata.lineage import Edge, lineage_for
+from masterflow.quality.expectations import gold_daily_sales_suite, gold_reconciliation_suite
 from masterflow.utils.logging import bind_log_context, get_logger
 
 logger = get_logger(__name__)
@@ -34,12 +35,17 @@ def build_customer_summary(silver: DataFrame) -> DataFrame:
     )
 
 
-def reconcile_daily_sales(silver: DataFrame, daily_sales: DataFrame) -> list:
-    """GLD-02: return the days whose Gold revenue differs from the Silver total."""
+def reconciliation_frame(silver: DataFrame, daily_sales: DataFrame) -> DataFrame:
+    """One row per day with `abs_diff` = |Silver total - Gold revenue| (GLD-02)."""
     expected = silver.groupBy("transaction_day").agg(F.sum("total_amount").alias("silver_total"))
     actual = daily_sales.groupBy("transaction_day").agg(F.sum("revenue").alias("gold_total"))
     joined = expected.join(actual, "transaction_day", "full_outer").fillna(0.0, ["silver_total", "gold_total"])
-    bad = joined.filter(F.abs(F.col("silver_total") - F.col("gold_total")) > RECONCILIATION_TOLERANCE)
+    return joined.withColumn("abs_diff", F.abs(F.col("silver_total") - F.col("gold_total")))
+
+
+def reconcile_daily_sales(silver: DataFrame, daily_sales: DataFrame) -> list:
+    """GLD-02: return the days whose Gold revenue differs from the Silver total."""
+    bad = reconciliation_frame(silver, daily_sales).filter(F.col("abs_diff") > RECONCILIATION_TOLERANCE)
     return sorted(r.transaction_day for r in bad.collect())
 
 
@@ -66,7 +72,8 @@ class GoldResult:
 
 
 def run_gold_incremental(
-    spark: SparkSession, *, store: LayerStore, publisher: GoldPublisher, silver_path: str, gold_path: str
+    spark: SparkSession, *, store: LayerStore, publisher: GoldPublisher, silver_path: str, gold_path: str,
+    quality: Callable[[int, list], object] | None = None,
 ) -> GoldResult:
     """Rebuild Gold for the transaction days touched by new Silver rows, then publish it.
 
@@ -94,6 +101,10 @@ def run_gold_incremental(
 
         affected = silver.filter(F.col("transaction_day").isin(days))
         daily = build_daily_sales(affected).cache()
+        if quality is not None:  # spec 010: raises before anything is written or published
+            quality(run_id, [gold_daily_sales_suite(daily),
+                             gold_reconciliation_suite(reconciliation_frame(affected, daily),
+                                                       RECONCILIATION_TOLERANCE)])
         mismatches = reconcile_daily_sales(affected, daily)
         if mismatches:
             raise ValueError(f"Gold reconciliation with Silver failed for days: {mismatches}")

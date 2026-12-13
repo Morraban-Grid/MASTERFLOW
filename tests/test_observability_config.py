@@ -152,3 +152,9 @@ def test_OBS_01_postgres_exporter_skips_the_wal_collector_instead_of_widening_an
     assert exporter["command"] == ["--no-collector.wal"]
     assert exporter["environment"]["DATA_SOURCE_USER"] == "analyst_ro"
     assert "pg_monitor" not in (ROOT / "infra" / "postgres" / "sql" / "grants.sql").read_text()
+
+
+def test_DQ_04_an_alert_fires_when_a_data_quality_expectation_fails():
+    rules = _yaml(PROMETHEUS / "alerts.yml")["groups"][0]["rules"]
+    rule = next(r for r in rules if r["alert"] == "DataQualityFailed")
+    assert rule["expr"] == "masterflow_dq_failed_expectations > 0" and "summary" in rule["annotations"]

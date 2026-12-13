@@ -55,3 +55,23 @@ def push_run_metrics(
         logger.warning("Could not push %s metrics to the Pushgateway: %s", layer, exc)
         return False
     return True
+
+
+QUALITY_JOB = "masterflow_quality"
+
+
+def push_quality_metrics(layer: str, failed_expectations: int, gateway: str | None = None) -> bool:
+    """Push the number of failed data quality expectations of a layer (spec 010). Never raises."""
+    gateway = gateway or os.getenv("PUSHGATEWAY_URL")
+    if not gateway:
+        return False
+    registry = CollectorRegistry()
+    Gauge("masterflow_dq_failed_expectations", "Failed data quality expectations of the last run.",
+          registry=registry).set(failed_expectations)
+    try:
+        pushadd_to_gateway(gateway, job=QUALITY_JOB, grouping_key={"layer": layer},
+                           timeout=PUSH_TIMEOUT_SECONDS, registry=registry)
+    except Exception as exc:  # noqa: BLE001 - monitoring must not break a pipeline
+        logger.warning("Could not push %s quality metrics to the Pushgateway: %s", layer, exc)
+        return False
+    return True
