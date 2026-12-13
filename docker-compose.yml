@@ -35,6 +35,8 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set in .env}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set in .env}
+      # Lets Prometheus scrape /minio/v2/metrics/cluster without a token (metrics only, no data access)
+      MINIO_PROMETHEUS_AUTH_TYPE: public
     ports: ["9000:9000", "9001:9001"]
     volumes: [minio_data:/data]
 
@@ -107,6 +109,8 @@ services:
     command: prefect server start --host 0.0.0.0
     environment:
       PREFECT_UI_API_URL: http://localhost:4200/api
+      # Exposes Prometheus metrics on :4201 for the `prefect` scrape job (OBS-01)
+      PREFECT_API_ENABLE_METRICS: "true"
     ports: ["4200:4200"]
     volumes: [prefect_data:/root/.prefect]
     healthcheck:
@@ -130,6 +134,7 @@ services:
       spark-worker: {condition: service_started}
     environment:
       PREFECT_API_URL: http://prefect-server:4200/api
+      PUSHGATEWAY_URL: http://pushgateway:9091
       SPARK_MASTER_URL: spark://spark-master:7077
       SPARK_DRIVER_HOST: spark-runner
       MEDALLION_INTERVAL_SECONDS: ${MEDALLION_INTERVAL_SECONDS:-300}
@@ -146,15 +151,41 @@ services:
       MASTERFLOW_DB_PASSWORD: ${ETL_WRITER_PASSWORD:?set in .env}
     restart: on-failure
 
+  # Receives the metrics that the short-lived pipeline runs push after each layer (OBS-02)
+  pushgateway:
+    image: prom/pushgateway:v1.11.5
+    container_name: masterflow-pushgateway
+    ports: ["9091:9091"]
+
+  # Read-only login (spec 006): the exporter only needs pg_stat_* views
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    container_name: masterflow-postgres-exporter
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      DATA_SOURCE_URI: postgres:5432/masterflow_db?sslmode=disable
+      DATA_SOURCE_USER: analyst_ro
+      DATA_SOURCE_PASS: ${ANALYST_RO_PASSWORD:?set in .env}
+    restart: on-failure
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.12.0
+    container_name: masterflow-kafka-exporter
+    command: ["--kafka.server=kafka:29092"]
+    depends_on: [kafka]
+    restart: on-failure
+
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v3.17.0
     container_name: masterflow-prometheus
     ports: ["9090:9090"]
     volumes:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:13.4.0
     container_name: masterflow-grafana
     depends_on: [prometheus]
     ports: ["3000:3000"]

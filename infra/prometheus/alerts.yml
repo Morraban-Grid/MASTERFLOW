@@ -1,0 +1,29 @@
+groups:
+  - name: masterflow
+    rules:
+      # OBS-04: the Go producer failed to deliver messages to Kafka
+      - alert: ProducerDeliveryErrors
+        expr: increase(masterflow_producer_errors_total[5m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The producer has been failing to deliver messages to Kafka for 5 minutes"
+
+      # OBS-04: Gold has not been refreshed for more than 15 minutes
+      - alert: GoldDataStale
+        expr: time() - masterflow_last_success_timestamp{layer="gold"} > 900
+        labels:
+          severity: warning
+        annotations:
+          summary: "Gold has not been updated for more than 15 minutes"
+
+      # OBS-04: more than 20% of the rows of a layer's last run were rejected
+      - alert: HighRejectionRate
+        expr: >-
+          (masterflow_rows_total{kind="rejected"} / ignoring(kind) masterflow_rows_total{kind="in"} > 0.2)
+          and ignoring(kind) (masterflow_rows_total{kind="in"} > 0)
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.layer }}: more than 20% of the rows of the last run were rejected"

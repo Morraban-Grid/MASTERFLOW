@@ -14,5 +14,9 @@ pyspark==3.5.0
 # Environment variables
 python-dotenv>=1.0
 
+# Observability (metrics pushed to the Pushgateway)
+prometheus-client>=0.20
+
 # Testing
 pytest>=7.0
+pyyaml>=6.0

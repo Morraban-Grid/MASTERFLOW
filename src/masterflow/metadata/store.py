@@ -95,6 +95,18 @@ class PostgresMetadataStore:
                 {"id": run_id},
             )
 
+    def get_last_run_summary(self, layer: str) -> dict[str, int] | None:
+        """Row counts of the latest succeeded run of `layer` (None if there is none yet)."""
+        with self.engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT rows_in, rows_out, rows_rejected FROM metadata.pipeline_runs "
+                     "WHERE layer = :layer AND status = 'succeeded' ORDER BY run_id DESC LIMIT 1"),
+                {"layer": layer},
+            ).one_or_none()
+        if row is None:
+            return None
+        return {"rows_in": row.rows_in or 0, "rows_out": row.rows_out or 0, "rows_rejected": row.rows_rejected or 0}
+
     def fail_open_runs(self, layer: str) -> int:
         """Mark runs of `layer` still `running` as failed; returns how many were closed."""
         with self.engine.begin() as conn:

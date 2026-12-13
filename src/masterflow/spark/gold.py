@@ -7,7 +7,7 @@ from pyspark.sql import functions as F
 from pyspark.sql.utils import AnalysisException
 
 from masterflow.metadata.lineage import Edge, lineage_for
-from masterflow.utils.logging import get_logger
+from masterflow.utils.logging import bind_log_context, get_logger
 
 logger = get_logger(__name__)
 
@@ -76,6 +76,7 @@ def run_gold_incremental(
     """
     watermark = store.get_watermark("gold")
     run_id = store.start_run("gold")
+    unbind_log_context = bind_log_context(run_id=run_id, layer="gold")
     try:
         try:
             silver = spark.read.parquet(silver_path)
@@ -115,3 +116,5 @@ def run_gold_incremental(
     except Exception:
         store.fail_run(run_id)
         raise
+    finally:
+        unbind_log_context()

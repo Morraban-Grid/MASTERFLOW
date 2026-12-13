@@ -7,6 +7,7 @@ import os
 import shutil
 import socket
 import subprocess
+import time
 from typing import Callable, Iterable
 
 from prefect import flow, task
@@ -44,13 +45,17 @@ def run_pipeline(
     layers: Iterable[str],
     run_layer: Callable[[str], object],
     on_failure: Callable[[str, BaseException], None],
+    on_success: Callable[[str, float], None] | None = None,
 ) -> list[str]:
     """Run layers in order. A failure stops downstream layers (ORC-03) and is re-raised.
 
     `on_failure` records the failure; its own errors never mask the original one.
+    `on_success(layer, seconds)` reports a completed layer (e.g. metrics, OBS-02); it can never
+    break the pipeline either.
     """
     completed: list[str] = []
     for layer in layers:
+        started = time.monotonic()
         try:
             run_layer(layer)
         except Exception as exc:
@@ -60,6 +65,11 @@ def run_pipeline(
                 logger.exception("Could not record the failure of layer %s", layer)
             raise
         completed.append(layer)
+        if on_success is not None:
+            try:
+                on_success(layer, time.monotonic() - started)
+            except Exception:  # noqa: BLE001 - monitoring must not fail a successful layer
+                logger.exception("Could not report the metrics of layer %s", layer)
     return completed
 
 
@@ -72,6 +82,18 @@ def mark_open_runs_failed(layer: str, exc: BaseException) -> None:
     logger.error("Layer %s failed (%s); %d open run(s) marked failed", layer, exc, closed)
 
 
+def report_layer_metrics(layer: str, seconds: float) -> None:
+    """Push the duration and row counts of the layer's last successful run to the Pushgateway."""
+    from masterflow.connections.postgres import get_masterflow_engine
+    from masterflow.metadata.store import PostgresMetadataStore
+    from masterflow.observability.metrics import push_run_metrics
+
+    summary = PostgresMetadataStore(get_masterflow_engine()).get_last_run_summary(layer)
+    if summary is None:
+        return
+    push_run_metrics(layer, seconds, summary["rows_in"], summary["rows_out"], summary["rows_rejected"])
+
+
 @task(retries=1, retry_delay_seconds=30, timeout_seconds=LAYER_TIMEOUT_SECONDS)
 def spark_layer(layer: str) -> str:
     logger.info("Submitting %s layer", layer)
@@ -81,7 +103,8 @@ def spark_layer(layer: str) -> str:
 
 @flow(name="medallion-pipeline")
 def medallion_pipeline() -> list[str]:
-    return run_pipeline(LAYERS, run_layer=spark_layer, on_failure=mark_open_runs_failed)
+    return run_pipeline(LAYERS, run_layer=spark_layer, on_failure=mark_open_runs_failed,
+                        on_success=report_layer_metrics)
 
 
 if __name__ == "__main__":

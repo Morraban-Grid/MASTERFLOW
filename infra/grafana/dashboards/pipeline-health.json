@@ -1,0 +1,40 @@
+{
+  "title": "Masterflow Pipeline Health",
+  "uid": "masterflow-pipeline-health",
+  "schemaVersion": 39,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "panels": [
+    {
+      "id": 1, "type": "bargauge", "title": "Last run duration by layer (s)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "masterflow_run_duration_seconds", "legendFormat": "{{layer}}", "refId": "A" }]
+    },
+    {
+      "id": 2, "type": "bargauge", "title": "Rows of the last run by layer and kind",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "masterflow_rows_total", "legendFormat": "{{layer}} / {{kind}}", "refId": "A" }]
+    },
+    {
+      "id": 3, "type": "stat", "title": "Rejection rate of the last run",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "thresholds": { "mode": "absolute", "steps": [
+        { "color": "green", "value": null }, { "color": "orange", "value": 0.1 }, { "color": "red", "value": 0.2 } ] } }, "overrides": [] },
+      "targets": [{
+        "expr": "(masterflow_rows_total{kind=\"rejected\"} / ignoring(kind) masterflow_rows_total{kind=\"in\"}) and ignoring(kind) (masterflow_rows_total{kind=\"in\"} > 0)",
+        "legendFormat": "{{layer}}", "refId": "A"
+      }]
+    },
+    {
+      "id": 4, "type": "stat", "title": "Freshness: time since the last successful run",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s", "thresholds": { "mode": "absolute", "steps": [
+        { "color": "green", "value": null }, { "color": "orange", "value": 600 }, { "color": "red", "value": 900 } ] } }, "overrides": [] },
+      "targets": [{ "expr": "time() - masterflow_last_success_timestamp", "legendFormat": "{{layer}}", "refId": "A" }]
+    }
+  ]
+}

@@ -9,7 +9,7 @@ from pyspark.sql.utils import AnalysisException
 
 from masterflow.metadata.lineage import Edge, lineage_for
 from masterflow.spark.offsets import OffsetRanges, compute_offset_ranges
-from masterflow.utils.logging import get_logger
+from masterflow.utils.logging import bind_log_context, get_logger
 
 logger = get_logger(__name__)
 
@@ -127,6 +127,7 @@ def run_bronze_incremental(
     """
     ranges = compute_offset_ranges(store.get_committed(topic), latest_offsets())
     run_id = store.start_run("bronze")
+    unbind_log_context = bind_log_context(run_id=run_id, layer="bronze")
     try:
         if not ranges:
             logger.info("Bronze run %s: no new offsets", run_id)
@@ -160,3 +161,5 @@ def run_bronze_incremental(
     except Exception:
         store.fail_run(run_id)
         raise
+    finally:
+        unbind_log_context()

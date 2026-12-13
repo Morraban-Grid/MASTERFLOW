@@ -101,3 +101,33 @@ def test_ORC_04_schedule_is_configurable_and_validated(monkeypatch):
     assert schedule_interval_seconds() == 300
     monkeypatch.setenv("MEDALLION_INTERVAL_SECONDS", "abc")
     assert schedule_interval_seconds() == 300
+
+
+# ---- OBS-02: metrics reporting hook ---------------------------------------
+def test_OBS_02_success_hook_runs_for_each_completed_layer_with_its_duration():
+    seen = []
+    mf.run_pipeline(mf.LAYERS, run_layer=lambda layer: None, on_failure=lambda *_: None,
+                    on_success=lambda layer, seconds: seen.append((layer, seconds)))
+    assert [layer for layer, _ in seen] == ["bronze", "silver", "gold"]
+    assert all(seconds >= 0 for _, seconds in seen)
+
+
+def test_OBS_02_success_hook_is_not_called_for_the_failed_layer():
+    seen = []
+
+    def run_layer(layer):
+        if layer == "silver":
+            raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError):
+        mf.run_pipeline(mf.LAYERS, run_layer=run_layer, on_failure=lambda *_: None,
+                        on_success=lambda layer, seconds: seen.append(layer))
+    assert seen == ["bronze"]
+
+
+def test_OBS_02_a_failing_metrics_hook_never_breaks_the_pipeline():
+    def broken(layer, seconds):
+        raise ConnectionError("pushgateway down")
+
+    done = mf.run_pipeline(mf.LAYERS, run_layer=lambda layer: None, on_failure=lambda *_: None, on_success=broken)
+    assert done == ["bronze", "silver", "gold"]

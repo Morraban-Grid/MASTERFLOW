@@ -8,7 +8,7 @@ from pyspark.sql.utils import AnalysisException
 
 from masterflow.metadata.lineage import Edge, lineage_for
 from masterflow.rules import transactions as rules
-from masterflow.utils.logging import get_logger
+from masterflow.utils.logging import bind_log_context, get_logger
 
 logger = get_logger(__name__)
 
@@ -100,6 +100,7 @@ def run_silver_incremental(
     """
     watermark = store.get_watermark("silver")
     run_id = store.start_run("silver")
+    unbind_log_context = bind_log_context(run_id=run_id, layer="silver")
     try:
         bronze = _read_or_none(spark, bronze_path)
         new = bronze.filter(F.col("run_id") > watermark).cache() if bronze is not None else None
@@ -144,3 +145,5 @@ def run_silver_incremental(
     except Exception:
         store.fail_run(run_id)
         raise
+    finally:
+        unbind_log_context()

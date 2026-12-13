@@ -154,3 +154,15 @@ def test_MET_06_lineage_and_completion_are_one_transaction(store):
         s.complete_layer_run(999999, 1, 1, 0, 0, lineage=lineage_for("silver"))  # unknown run
     assert _scalar(engine, "SELECT count(*) FROM metadata.lineage") == 0
     assert _scalar(engine, "SELECT count(*) FROM metadata.datasets") == 0
+
+
+# ---- OBS-02: counts of the latest successful run (source of the pipeline metrics) ----
+def test_OBS_02_last_run_summary_returns_the_latest_succeeded_run(store):
+    s, _ = store
+    assert s.get_last_run_summary("silver") is None
+    s.complete_layer_run(s.start_run("silver"), 10, 8, 2, 0)
+    s.complete_layer_run(s.start_run("silver"), 20, 15, 4, 1)
+    s.fail_run(s.start_run("silver"))  # a failed run must not become "the last run"
+    s.complete_layer_run(s.start_run("gold"), 99, 9, 0, 0)
+
+    assert s.get_last_run_summary("silver") == {"rows_in": 20, "rows_out": 15, "rows_rejected": 4}
