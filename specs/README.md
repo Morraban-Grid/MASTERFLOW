@@ -23,9 +23,9 @@ and each criterion maps to an automated test.
 | 004 | [Gold layer & serving](004-gold.md) | Implemented |
 | 005 | [Orchestration](005-orchestration.md) | Implemented |
 | 006 | [Metadata & lineage](006-metadata-lineage.md) | Implemented |
-| 007 | [Observability](007-observability.md) | Draft |
+| 007 | [Observability](007-observability.md) | Implemented |
 | 008 | [Batch ETL integration (retail_raw)](008-batch-etl.md) | Implemented |
-| 009 | [CI & end-to-end verification](009-ci-e2e.md) | Draft |
+| 009 | [CI & end-to-end verification](009-ci-e2e.md) | Implemented |
 
 Requirement prefixes: `CON` constitution, `EVT` event, `BRZ` bronze, `SLV` silver, `GLD` gold,
 `ORC` orchestration, `MET` metadata, `OBS` observability, `BAT` batch ETL, `CI` verification.
