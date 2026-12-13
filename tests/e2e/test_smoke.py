@@ -8,6 +8,7 @@ import subprocess
 import time
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -72,9 +73,11 @@ def _eventually(check, timeout=120, interval=5):
 @pytest.fixture(scope="module")
 def pipeline_run():
     """One full medallion-pipeline run triggered from the spark-runner container."""
+    started = datetime.now(timezone.utc).isoformat()
     _compose("exec", "-T", "spark-runner", "sh", "-c",
              ". /etc/spark-jars.env && export SPARK_JARS && python -c "
              "'from masterflow.flows.medallion_flow import medallion_pipeline; medallion_pipeline()'", timeout=900)
+    return started
 
 
 def test_EVT_AC3_topic_yields_at_least_100_messages_with_unique_event_ids():
@@ -85,9 +88,14 @@ def test_EVT_AC3_topic_yields_at_least_100_messages_with_unique_event_ids():
 
 
 def test_ORC_AC3_a_triggered_flow_run_completes(pipeline_run):
-    runs = _post(f"{PREFECT}/flow_runs/filter", {"sort": "START_TIME_DESC", "limit": 5,
-                                                 "flows": {"name": {"any_": ["medallion-pipeline"]}}})
-    assert runs and runs[0]["state_type"] == "COMPLETED", [r["state_type"] for r in runs]
+    # The scheduled deployment keeps future SCHEDULED runs around: look only at runs that already started
+    runs = _post(f"{PREFECT}/flow_runs/filter", {
+        "sort": "START_TIME_DESC", "limit": 10,
+        "flows": {"name": {"any_": ["medallion-pipeline"]}},
+        "flow_runs": {"start_time": {"after_": pipeline_run}},
+    })
+    states = [r["state_type"] for r in runs]
+    assert "COMPLETED" in states and "FAILED" not in states and "CRASHED" not in states, states
 
 
 def test_BRZ_AC4_bronze_rows_plus_quarantine_equal_the_messages_up_to_the_checkpoint(pipeline_run):
@@ -108,11 +116,27 @@ def test_GLD_AC4_analyst_can_select_but_not_insert_into_gold(pipeline_run):
 
 
 def test_OBS_AC1_prometheus_reports_every_configured_target_up():
-    def all_up():
-        targets = _get(f"{PROMETHEUS}/api/v1/targets")["data"]["activeTargets"]
-        return bool(targets) and all(t["health"] == "up" for t in targets)
+    down: list = []
 
-    assert _eventually(all_up, timeout=180)
+    def all_up():
+        down.clear()
+        targets = _get(f"{PROMETHEUS}/api/v1/targets")["data"]["activeTargets"]
+        down.extend((t["labels"]["job"], t["health"], t.get("lastError", "")) for t in targets if t["health"] != "up")
+        return bool(targets) and not down
+
+    try:
+        _eventually(all_up, timeout=180)
+    except AssertionError:
+        pytest.fail(f"targets not up: {down}")
+
+
+def test_OBS_AC1_prefect_answers_its_health_probe():
+    def probe_ok():
+        query = urllib.parse.quote('probe_success{job="prefect"}')
+        result = _get(f"{PROMETHEUS}/api/v1/query?query={query}")["data"]["result"]
+        return bool(result) and all(r["value"][1] == "1" for r in result)
+
+    assert _eventually(probe_ok, timeout=120)
 
 
 def test_OBS_AC2_last_success_timestamp_exists_for_all_three_layers_after_a_run(pipeline_run):

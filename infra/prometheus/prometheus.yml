@@ -28,10 +28,21 @@ scrape_configs:
     static_configs:
       - targets: ["minio:9000"]
 
-  # Prefect server metrics (enabled with PREFECT_API_ENABLE_METRICS in the compose file)
+  # Prefect 2.x exposes no Prometheus metrics: probe its health endpoint through the blackbox exporter.
+  # `up` tells the exporter is reachable; `probe_success` tells Prefect answers.
   - job_name: prefect
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
     static_configs:
-      - targets: ["prefect-server:4201"]
+      - targets: ["http://prefect-server:4200/api/health"]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
 
   # Pipeline run metrics pushed by the flows; honor_labels keeps the `layer` label they set
   - job_name: pushgateway

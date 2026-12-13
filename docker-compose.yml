@@ -109,8 +109,6 @@ services:
     command: prefect server start --host 0.0.0.0
     environment:
       PREFECT_UI_API_URL: http://localhost:4200/api
-      # Exposes Prometheus metrics on :4201 for the `prefect` scrape job (OBS-01)
-      PREFECT_API_ENABLE_METRICS: "true"
     ports: ["4200:4200"]
     volumes: [prefect_data:/root/.prefect]
     healthcheck:
@@ -168,6 +166,16 @@ services:
       DATA_SOURCE_USER: analyst_ro
       DATA_SOURCE_PASS: ${ANALYST_RO_PASSWORD:?set in .env}
     restart: on-failure
+
+  # Prefect 2.x has no metrics endpoint: Prometheus probes its /api/health through this exporter (OBS-01)
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.25.0
+    container_name: masterflow-blackbox
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes:
+      - ./infra/prometheus/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+    depends_on:
+      prefect-server: {condition: service_healthy}
 
   kafka-exporter:
     image: danielqsj/kafka-exporter:v1.12.0

@@ -28,6 +28,16 @@ def test_OBS_01_pushgateway_keeps_the_labels_pushed_by_the_pipelines():
     assert job["honor_labels"] is True  # otherwise `layer` would be overwritten by the scraper
 
 
+def test_OBS_01_prefect_is_probed_through_blackbox_because_prefect_2_has_no_metrics_endpoint():
+    config = _yaml(PROMETHEUS / "prometheus.yml")
+    job = next(j for j in config["scrape_configs"] if j["job_name"] == "prefect")
+    assert job["metrics_path"] == "/probe" and job["params"]["module"] == ["http_2xx"]
+    assert job["static_configs"][0]["targets"] == ["http://prefect-server:4200/api/health"]
+    exporter = next(r["replacement"] for r in job["relabel_configs"] if r.get("target_label") == "__address__")
+    assert exporter == "blackbox-exporter:9115"
+    assert "http_2xx" in _yaml(PROMETHEUS / "blackbox.yml")["modules"]
+
+
 def test_OBS_01_minio_uses_its_native_metrics_endpoint():
     config = _yaml(PROMETHEUS / "prometheus.yml")
     job = next(j for j in config["scrape_configs"] if j["job_name"] == "minio")
@@ -126,7 +136,7 @@ def test_OBS_03_provisioning_loads_the_dashboards_folder():
 
 
 # ---- compose services ------------------------------------------------------
-@pytest.mark.parametrize("service", ["pushgateway", "postgres-exporter", "kafka-exporter"])
+@pytest.mark.parametrize("service", ["pushgateway", "postgres-exporter", "kafka-exporter", "blackbox-exporter"])
 def test_OBS_01_compose_defines_the_monitoring_services(service):
     compose = _yaml(ROOT / "docker-compose.yml")
     assert service in compose["services"]

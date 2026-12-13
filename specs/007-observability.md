@@ -3,7 +3,7 @@
 Status: Draft
 
 ## Requirements
-- **OBS-01** Prometheus MUST scrape: the Go producer, Kafka (JMX or kafka-exporter, free), PostgreSQL (`postgres_exporter`), MinIO (native `/minio/v2/metrics/cluster`), Prefect server, and pipeline run metrics.
+- **OBS-01** Prometheus MUST scrape: the Go producer, Kafka (JMX or kafka-exporter, free), PostgreSQL (`postgres_exporter`), MinIO (native `/minio/v2/metrics/cluster`), Prefect server, and pipeline run metrics. Prefect 2.x exposes no Prometheus endpoint, so it is probed through `blackbox-exporter` (`/api/health`, `probe_success`).
 - **OBS-02** Pipeline metrics MUST be exposed: `masterflow_run_duration_seconds{layer}`, `masterflow_rows_total{layer,kind=in|out|rejected}`, `masterflow_last_success_timestamp{layer}` (via Prometheus Pushgateway, free OSS).
 - **OBS-03** Grafana dashboards MUST be provisioned as code: *Producer*, *Pipeline health* (per-layer duration, rows, rejection rate, freshness), *Infrastructure*.
 - **OBS-04** Alert rules (Prometheus) MUST exist for: producer errors > 0 for 5 min; Gold freshness > 15 min; rejection rate > 20%.
