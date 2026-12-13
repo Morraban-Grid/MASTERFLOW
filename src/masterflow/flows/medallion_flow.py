@@ -1,6 +1,13 @@
-"""Prefect flow: orchestrates the Bronze -> Silver -> Gold Spark jobs."""
+"""Prefect flow: orchestrates the Bronze -> Silver -> Gold Spark jobs (spec 005).
+
+Jobs are submitted with `spark-submit` to the Spark master from the runner container; nothing
+requires access to the Docker socket (ORC-05). All settings come from environment variables (ORC-06).
+"""
 import os
+import shutil
+import socket
 import subprocess
+from typing import Callable, Iterable
 
 from prefect import flow, task
 
@@ -8,37 +15,73 @@ from masterflow.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
-SPARK_PACKAGES = ",".join(
-    [
-        "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0",
-        "org.apache.hadoop:hadoop-aws:3.3.4",
-    ]
-)
+LAYERS = ("bronze", "silver", "gold")
+JOBS_SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "spark", "jobs.py")
+LAYER_TIMEOUT_SECONDS = 1800
 
 
 def build_spark_submit_command(layer: str) -> list[str]:
     """Build the spark-submit command for a Medallion layer."""
-    return [
-        "docker", "exec", os.getenv("SPARK_CONTAINER", "masterflow-spark-master"),
-        "/opt/spark/bin/spark-submit",
+    if layer not in LAYERS:
+        raise ValueError(f"Unknown Medallion layer: {layer}")
+    command = [
+        os.getenv("SPARK_SUBMIT", shutil.which("spark-submit") or "spark-submit"),
         "--master", os.getenv("SPARK_MASTER_URL", "spark://spark-master:7077"),
-        "--packages", SPARK_PACKAGES,
-        "/opt/masterflow/src/masterflow/spark/jobs.py", layer,
+        "--conf", f"spark.driver.host={os.getenv('SPARK_DRIVER_HOST', socket.gethostname())}",
+        "--conf", "spark.driver.bindAddress=0.0.0.0",
+        "--conf", f"spark.driver.port={os.getenv('SPARK_DRIVER_PORT', '7078')}",
+        "--conf", f"spark.blockManager.port={os.getenv('SPARK_BLOCKMANAGER_PORT', '7079')}",
+        "--conf", f"spark.executor.memory={os.getenv('SPARK_EXECUTOR_MEMORY', '1g')}",
+        "--conf", f"spark.cores.max={os.getenv('SPARK_CORES_MAX', '2')}",
     ]
+    jars = os.getenv("SPARK_JARS")
+    if jars:
+        command += ["--jars", jars]
+    return command + [JOBS_SCRIPT, layer]
 
 
-@task(retries=1, retry_delay_seconds=30)
-def run_layer(layer: str) -> str:
-    logger.info("Running %s layer", layer)
-    subprocess.run(build_spark_submit_command(layer), check=True)
+def run_pipeline(
+    layers: Iterable[str],
+    run_layer: Callable[[str], object],
+    on_failure: Callable[[str, BaseException], None],
+) -> list[str]:
+    """Run layers in order. A failure stops downstream layers (ORC-03) and is re-raised.
+
+    `on_failure` records the failure; its own errors never mask the original one.
+    """
+    completed: list[str] = []
+    for layer in layers:
+        try:
+            run_layer(layer)
+        except Exception as exc:
+            try:
+                on_failure(layer, exc)
+            except Exception:  # noqa: BLE001 - keep the original error
+                logger.exception("Could not record the failure of layer %s", layer)
+            raise
+        completed.append(layer)
+    return completed
+
+
+def mark_open_runs_failed(layer: str, exc: BaseException) -> None:
+    """Close runs left as `running` (e.g. JVM killed before the job could record its failure)."""
+    from masterflow.connections.postgres import get_masterflow_engine
+    from masterflow.metadata.store import PostgresMetadataStore
+
+    closed = PostgresMetadataStore(get_masterflow_engine()).fail_open_runs(layer)
+    logger.error("Layer %s failed (%s); %d open run(s) marked failed", layer, exc, closed)
+
+
+@task(retries=1, retry_delay_seconds=30, timeout_seconds=LAYER_TIMEOUT_SECONDS)
+def spark_layer(layer: str) -> str:
+    logger.info("Submitting %s layer", layer)
+    subprocess.run(build_spark_submit_command(layer), check=True, timeout=LAYER_TIMEOUT_SECONDS)
     return layer
 
 
 @flow(name="medallion-pipeline")
-def medallion_pipeline() -> None:
-    bronze = run_layer("bronze")
-    silver = run_layer.with_options(name="run_silver")("silver", wait_for=[bronze])
-    run_layer.with_options(name="run_gold")("gold", wait_for=[silver])
+def medallion_pipeline() -> list[str]:
+    return run_pipeline(LAYERS, run_layer=spark_layer, on_failure=mark_open_runs_failed)
 
 
 if __name__ == "__main__":

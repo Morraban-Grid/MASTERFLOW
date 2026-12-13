@@ -86,3 +86,15 @@ def test_watermark_ignores_failed_runs_and_never_moves_back(store):
     s.complete_layer_run(s.start_run("silver"), 0, 0, 0, 0, watermark=None)
     assert s.get_watermark("silver") == 7
     assert s.get_watermark("gold") == 0
+
+
+def test_fail_open_runs_marks_only_running_runs_of_that_layer(store):
+    s, engine = store
+    stuck = s.start_run("silver")          # JVM killed: row left as running
+    done = s.start_run("silver")
+    s.complete_layer_run(done, 1, 1, 0)
+    other = s.start_run("gold")
+
+    assert s.fail_open_runs("silver") == 1
+    status = lambda r: _scalar(engine, "SELECT status FROM metadata.pipeline_runs WHERE run_id=:r", r=r)
+    assert (status(stuck), status(done), status(other)) == ("failed", "succeeded", "running")

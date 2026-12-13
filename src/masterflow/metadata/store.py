@@ -71,3 +71,12 @@ class PostgresMetadataStore:
                 text("UPDATE metadata.pipeline_runs SET status = 'failed', finished_at = now() WHERE run_id = :id"),
                 {"id": run_id},
             )
+
+    def fail_open_runs(self, layer: str) -> int:
+        """Mark runs of `layer` still `running` as failed; returns how many were closed."""
+        with self.engine.begin() as conn:
+            return conn.execute(
+                text("UPDATE metadata.pipeline_runs SET status = 'failed', finished_at = now() "
+                     "WHERE layer = :layer AND status = 'running'"),
+                {"layer": layer},
+            ).rowcount

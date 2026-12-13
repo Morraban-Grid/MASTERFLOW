@@ -16,7 +16,8 @@ services:
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
       - ./infra/postgres/sql:/sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d masterflow_db"]
+      # TCP check: the temporary init-time server only listens on the Unix socket
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d masterflow_db"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -77,27 +78,67 @@ services:
     ports: ["2112:2112"]
     restart: on-failure
 
+  # Spark standalone cluster. Executors only run JVM code (the driver lives in spark-runner),
+  # so these containers need no Python, no project code and no credentials.
   spark-master:
-    image: apache/spark:3.5.0-python3
+    image: apache/spark:3.5.0
     container_name: masterflow-spark-master
     command: /opt/spark/bin/spark-class org.apache.spark.deploy.master.Master
-    ports: ["8080:8080", "7077:7077"]
-    environment: &spark_env
-      PYTHONPATH: /opt/masterflow/src
+    ports: ["${SPARK_MASTER_UI_PORT:-8080}:8080", "7077:7077"]
+
+  spark-worker:
+    image: apache/spark:3.5.0
+    container_name: masterflow-spark-worker
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077
+    depends_on: [spark-master]
+    environment:
+      SPARK_WORKER_CORES: 2
+      SPARK_WORKER_MEMORY: 2g
+
+  # Self-hosted Prefect server (UI at http://localhost:4200)
+  prefect-server:
+    image: prefecthq/prefect:2-python3.12
+    container_name: masterflow-prefect
+    command: prefect server start --host 0.0.0.0
+    environment:
+      PREFECT_UI_API_URL: http://localhost:4200/api
+    ports: ["4200:4200"]
+    volumes: [prefect_data:/root/.prefect]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4200/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  # Runs the scheduled Prefect deployment and submits Spark jobs to the master (no Docker socket)
+  spark-runner:
+    build:
+      context: .
+      dockerfile: infra/runner/Dockerfile
+    container_name: masterflow-runner
+    depends_on:
+      prefect-server: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+      minio-init: {condition: service_completed_successfully}
+      kafka: {condition: service_started}
+      spark-master: {condition: service_started}
+      spark-worker: {condition: service_started}
+    environment:
+      PREFECT_API_URL: http://prefect-server:4200/api
+      SPARK_MASTER_URL: spark://spark-master:7077
+      SPARK_DRIVER_HOST: spark-runner
+      MEDALLION_INTERVAL_SECONDS: ${MEDALLION_INTERVAL_SECONDS:-300}
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       KAFKA_TOPIC: ${KAFKA_TOPIC:-retail.transactions}
-    volumes: [./src:/opt/masterflow/src:ro]
-
-  spark-worker:
-    image: apache/spark:3.5.0-python3
-    container_name: masterflow-spark-worker
-    command: /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077
-    depends_on: [spark-master]
-    environment: *spark_env
-    volumes: [./src:/opt/masterflow/src:ro]
+      MASTERFLOW_DB_HOST: postgres
+      MASTERFLOW_DB_PORT: 5432
+      MASTERFLOW_DB_NAME: masterflow_db
+      MASTERFLOW_DB_USER: ${POSTGRES_USER}
+      MASTERFLOW_DB_PASSWORD: ${POSTGRES_PASSWORD}
+    restart: on-failure
 
   prometheus:
     image: prom/prometheus:latest
@@ -123,3 +164,4 @@ volumes:
   postgres_data:
   minio_data:
   grafana_data:
+  prefect_data:

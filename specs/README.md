@@ -21,7 +21,7 @@ and each criterion maps to an automated test.
 | 002 | [Bronze layer](002-bronze.md) | Implemented |
 | 003 | [Silver layer & business rules](003-silver.md) | Implemented |
 | 004 | [Gold layer & serving](004-gold.md) | Implemented |
-| 005 | [Orchestration](005-orchestration.md) | Draft |
+| 005 | [Orchestration](005-orchestration.md) | Implemented |
 | 006 | [Metadata & lineage](006-metadata-lineage.md) | Draft |
 | 007 | [Observability](007-observability.md) | Draft |
 | 008 | [Batch ETL integration (retail_raw)](008-batch-etl.md) | Draft |
