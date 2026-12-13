@@ -126,3 +126,14 @@ def test_BAT_01_an_empty_source_succeeds_and_writes_nothing(spark, lake):
     empty = pd.DataFrame(columns=list(_source().columns))
     result = run_bronze_batch(spark, extract=lambda: empty, store=store, **lake)
     assert (result.rows_in, result.rows_out) == (0, 0) and store.runs[result.run_id]["status"] == "succeeded"
+
+
+def test_BAT_01_raw_records_need_no_python_worker_on_the_executors(spark):
+    """The executors of the compose cluster only run JVM code: no createDataFrame(list) / Python map."""
+    from masterflow.spark.bronze_batch import raw_records
+
+    raw = raw_records(spark, ['{"a": 1}', '{"a": 2}'], first_offset=10)
+    plan = raw._jdf.queryExecution().executedPlan().toString()
+    assert "Python" not in plan and "ExistingRDD" not in plan, plan
+    rows = sorted((r.offset, r.value.decode()) for r in raw.collect())
+    assert rows == [(10, '{"a": 1}'), (11, '{"a": 2}')]

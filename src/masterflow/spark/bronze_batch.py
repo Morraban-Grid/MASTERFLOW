@@ -24,7 +24,6 @@ logger = get_logger(__name__)
 BATCH_TOPIC = "batch.retail_raw.transactions_raw"
 BATCH_PARTITION = 0
 BATCH_LAYER = "batch"  # layer name in metadata.pipeline_runs (BAT-04)
-RAW_SCHEMA = "topic string, partition int, offset long, timestamp timestamp, value binary"
 
 
 def _json_value(field: str, value):
@@ -47,6 +46,27 @@ def to_payloads(source: pd.DataFrame) -> pd.DataFrame:
         for row in events.assign(**{f: None for f in EVENT_FIELDS if f not in events.columns}).to_dict("records")
     ]
     return pd.DataFrame({"event_id": events["event_id"].to_numpy(), "payload": payloads})
+
+
+def raw_records(spark: SparkSession, payloads: list[str], first_offset: int) -> DataFrame:
+    """Kafka-shaped records (topic, partition, offset, timestamp, value) built entirely on the JVM.
+
+    `spark.createDataFrame(list)` would map rows through Python on the executors, which only run
+    JVM code in this stack (see docker-compose.yml). The payloads travel as one JSON-array literal
+    that Spark itself explodes, so no Python worker is ever needed.
+    """
+    packed = F.lit(json.dumps(payloads))
+    return (
+        spark.range(1)
+        .select(F.posexplode(F.from_json(packed, "array<string>")).alias("pos", "payload"))
+        .select(
+            F.lit(BATCH_TOPIC).alias("topic"),
+            F.lit(BATCH_PARTITION).cast("int").alias("partition"),
+            (F.col("pos").cast("long") + F.lit(first_offset)).alias("offset"),
+            F.current_timestamp().alias("timestamp"),
+            F.col("payload").cast("binary").alias("value"),
+        )
+    )
 
 
 def _read(spark: SparkSession, path: str) -> DataFrame | None:
@@ -87,11 +107,7 @@ def run_bronze_batch(
             store.complete_layer_run(run_id, 0, 0, 0, 0, watermark=None, lineage=lineage_for(BATCH_LAYER))
             return BronzeResult(run_id, 0, 0, 0)
 
-        now = datetime.now()
-        raw = spark.createDataFrame(
-            [(BATCH_TOPIC, BATCH_PARTITION, next_offset + i, now, p.encode()) for i, p in enumerate(fresh["payload"])],
-            RAW_SCHEMA,
-        )
+        raw = raw_records(spark, list(fresh["payload"]), next_offset)
         valid, rejected = parse_bronze(raw, run_id, source="batch")
         valid, rejected = valid.cache(), rejected.cache()
         rows_out, rows_rejected = valid.count(), rejected.count()
