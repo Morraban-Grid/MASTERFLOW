@@ -22,6 +22,4 @@ CREATE TABLE IF NOT EXISTS gold.customer_summary (
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- GLD-05: analysts read Gold only through the read-only role
-GRANT USAGE ON SCHEMA gold TO analyst_ro;
-GRANT SELECT ON ALL TABLES IN SCHEMA gold TO analyst_ro;
+-- Access control (GLD-05) lives in grants.sql

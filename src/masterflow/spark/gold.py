@@ -6,6 +6,7 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.utils import AnalysisException
 
+from masterflow.metadata.lineage import Edge, lineage_for
 from masterflow.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -46,7 +47,8 @@ class LayerStore(Protocol):
     def get_watermark(self, layer: str) -> int: ...
     def start_run(self, layer: str) -> int: ...
     def complete_layer_run(self, run_id: int, rows_in: int, rows_out: int, rows_rejected: int,
-                           rows_duplicates: int = 0, watermark: int | None = None) -> None: ...
+                           rows_duplicates: int = 0, watermark: int | None = None,
+                           lineage: list[Edge] | None = None) -> None: ...
     def fail_run(self, run_id: int) -> None: ...
 
 
@@ -83,7 +85,7 @@ def run_gold_incremental(
         rows_in = new.count() if new is not None else 0
         if not rows_in:
             logger.info("Gold run %s: no new Silver rows", run_id)
-            store.complete_layer_run(run_id, 0, 0, 0, 0, watermark=None)
+            store.complete_layer_run(run_id, 0, 0, 0, 0, watermark=None, lineage=lineage_for("gold"))
             return GoldResult(run_id, 0, 0, 0)
 
         new_watermark = new.agg(F.max("silver_run_id")).collect()[0][0]
@@ -105,7 +107,8 @@ def run_gold_incremental(
         publisher.upsert_daily_sales(daily_rows)
         publisher.upsert_customer_summary(customer_rows)
 
-        store.complete_layer_run(run_id, rows_in, len(daily_rows), 0, 0, watermark=new_watermark)
+        store.complete_layer_run(run_id, rows_in, len(daily_rows), 0, 0,
+                                 watermark=new_watermark, lineage=lineage_for("gold"))
         logger.info("Gold run %s: days=%d daily_rows=%d customers=%d",
                     run_id, len(days), len(daily_rows), len(customer_rows))
         return GoldResult(run_id, len(days), len(daily_rows), len(customer_rows))

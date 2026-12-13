@@ -1,6 +1,25 @@
 """PostgreSQL-backed metadata store: run tracking and Kafka offset checkpoints."""
 from sqlalchemy import text
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
+
+from masterflow.metadata.lineage import Edge
+
+
+def _record_lineage(conn: Connection, run_id: int, lineage: list[Edge] | None) -> None:
+    """Register the datasets (once) and one lineage edge per run, inside the caller's transaction."""
+    for source, target in lineage or []:
+        ids = []
+        for dataset in (source, target):
+            ids.append(conn.execute(
+                text("INSERT INTO metadata.datasets (name, layer, location) VALUES (:n, :l, :loc) "
+                     "ON CONFLICT (name) DO UPDATE SET layer = EXCLUDED.layer, location = EXCLUDED.location "
+                     "RETURNING dataset_id"),
+                {"n": dataset.name, "l": dataset.layer, "loc": dataset.location},
+            ).scalar_one())
+        conn.execute(
+            text("INSERT INTO metadata.lineage (run_id, source_dataset_id, target_dataset_id) VALUES (:r, :s, :t)"),
+            {"r": run_id, "s": ids[0], "t": ids[1]},
+        )
 
 
 class PostgresMetadataStore:
@@ -24,8 +43,9 @@ class PostgresMetadataStore:
             ).scalar_one()
 
     def complete_run(self, run_id: int, topic: str, new_offsets: dict[int, int],
-                     rows_in: int, rows_out: int, rows_rejected: int) -> None:
-        """Commit offsets and close the run in a single transaction (MET-06)."""
+                     rows_in: int, rows_out: int, rows_rejected: int,
+                     lineage: list[Edge] | None = None) -> None:
+        """Commit offsets, record lineage and close the run in a single transaction (MET-06)."""
         with self.engine.begin() as conn:
             updated = conn.execute(
                 text("UPDATE metadata.pipeline_runs SET status = 'succeeded', rows_in = :i, rows_out = :o, "
@@ -42,6 +62,7 @@ class PostgresMetadataStore:
                          "updated_at = now()"),
                     {"t": topic, "p": partition, "o": offset},
                 )
+            _record_lineage(conn, run_id, lineage)
 
     def get_watermark(self, layer: str) -> int:
         """Highest upstream run_id already processed by `layer` (0 if none)."""
@@ -53,8 +74,9 @@ class PostgresMetadataStore:
             ).scalar_one())
 
     def complete_layer_run(self, run_id: int, rows_in: int, rows_out: int, rows_rejected: int,
-                           rows_duplicates: int = 0, watermark: int | None = None) -> None:
-        """Close a run of a layer that tracks a watermark instead of Kafka offsets."""
+                           rows_duplicates: int = 0, watermark: int | None = None,
+                           lineage: list[Edge] | None = None) -> None:
+        """Close a run of a layer that tracks a watermark, recording its lineage atomically."""
         with self.engine.begin() as conn:
             updated = conn.execute(
                 text("UPDATE metadata.pipeline_runs SET status = 'succeeded', rows_in = :i, rows_out = :o, "
@@ -64,6 +86,7 @@ class PostgresMetadataStore:
             ).rowcount
             if updated != 1:
                 raise LookupError(f"Unknown run_id: {run_id}")
+            _record_lineage(conn, run_id, lineage)
 
     def fail_run(self, run_id: int) -> None:
         with self.engine.begin() as conn:

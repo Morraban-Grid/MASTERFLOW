@@ -24,7 +24,7 @@ def pg():
     with engine.begin() as conn:
         conn.execute(text("DROP SCHEMA IF EXISTS gold CASCADE"))
         conn.execute(text("DROP SCHEMA IF EXISTS metadata CASCADE"))
-        for name in ("roles.sql", "metadata.sql", "gold.sql"):
+        for name in ("roles.sql", "metadata.sql", "gold.sql", "grants.sql"):
             conn.execute(text((SQL_DIR / name).read_text()))
     yield PostgresGoldPublisher(engine), engine
     engine.dispose()

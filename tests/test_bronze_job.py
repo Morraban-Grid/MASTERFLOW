@@ -54,6 +54,7 @@ class FakeKafka:
 class FakeStore:
     def __init__(self, fail_on_complete=False):
         self.committed = {}
+        self.lineage = None
         self.runs = {}
         self._next = 1
         self.fail_on_complete = fail_on_complete
@@ -67,7 +68,8 @@ class FakeStore:
         self.runs[run_id] = {"layer": layer, "status": "running"}
         return run_id
 
-    def complete_run(self, run_id, topic, new_offsets, rows_in, rows_out, rows_rejected):
+    def complete_run(self, run_id, topic, new_offsets, rows_in, rows_out, rows_rejected, lineage=None):
+        self.lineage = [(src.name, tgt.name) for src, tgt in lineage or []]
         if self.fail_on_complete:
             raise RuntimeError("simulated crash before offset commit")
         self.committed.update(new_offsets)
@@ -167,3 +169,13 @@ def test_BRZ_06_drop_already_ingested_matches_on_partition_and_offset(spark):
     batch = spark.createDataFrame([(0, 1, "a"), (0, 2, "c"), (1, 1, "b"), (1, 2, "d")], cols)
     result = sorted((r.kafka_partition, r.kafka_offset) for r in drop_already_ingested(batch, existing).collect())
     assert result == [(0, 2), (1, 2)]
+
+
+def test_MET_03_bronze_run_reports_its_lineage_even_without_new_data(spark, env):
+    kafka, store, run, count, _ = env
+    kafka.append(0, [_payload(1)])
+    run()
+    assert store.lineage == [("kafka.retail.transactions", "bronze.transactions")]
+    store.lineage = None
+    run()  # nothing new
+    assert store.lineage == [("kafka.retail.transactions", "bronze.transactions")]

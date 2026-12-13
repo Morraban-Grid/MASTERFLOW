@@ -10,10 +10,15 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
       POSTGRES_DB: masterflow_db
       RETAIL_DB_NAME: retail_raw
+      # Passwords of the application roles, applied by 20-logins.sh (never written in SQL)
+      ETL_WRITER_PASSWORD: ${ETL_WRITER_PASSWORD:?set in .env}
+      ANALYST_RO_PASSWORD: ${ANALYST_RO_PASSWORD:?set in .env}
     ports: ["5432:5432"]
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      # Init scripts run in alphabetical order: 10-init.sql creates roles/schemas, 20-logins.sh sets passwords
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
+      - ./infra/postgres/20-logins.sh:/docker-entrypoint-initdb.d/20-logins.sh:ro
       - ./infra/postgres/sql:/sql:ro
     healthcheck:
       # TCP check: the temporary init-time server only listens on the Unix socket
@@ -136,8 +141,9 @@ services:
       MASTERFLOW_DB_HOST: postgres
       MASTERFLOW_DB_PORT: 5432
       MASTERFLOW_DB_NAME: masterflow_db
-      MASTERFLOW_DB_USER: ${POSTGRES_USER}
-      MASTERFLOW_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      # Least-privilege role (spec 006): the pipelines never use the superuser
+      MASTERFLOW_DB_USER: etl_writer
+      MASTERFLOW_DB_PASSWORD: ${ETL_WRITER_PASSWORD:?set in .env}
     restart: on-failure
 
   prometheus:

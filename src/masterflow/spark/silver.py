@@ -6,6 +6,7 @@ from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 from pyspark.sql.utils import AnalysisException
 
+from masterflow.metadata.lineage import Edge, lineage_for
 from masterflow.rules import transactions as rules
 from masterflow.utils.logging import get_logger
 
@@ -75,7 +76,8 @@ class LayerStore(Protocol):
     def get_watermark(self, layer: str) -> int: ...
     def start_run(self, layer: str) -> int: ...
     def complete_layer_run(self, run_id: int, rows_in: int, rows_out: int, rows_rejected: int,
-                           rows_duplicates: int = 0, watermark: int | None = None) -> None: ...
+                           rows_duplicates: int = 0, watermark: int | None = None,
+                           lineage: list[Edge] | None = None) -> None: ...
     def fail_run(self, run_id: int) -> None: ...
 
 
@@ -104,7 +106,7 @@ def run_silver_incremental(
         rows_in = new.count() if new is not None else 0
         if not rows_in:
             logger.info("Silver run %s: no new Bronze rows", run_id)
-            store.complete_layer_run(run_id, 0, 0, 0, 0, watermark=None)
+            store.complete_layer_run(run_id, 0, 0, 0, 0, watermark=None, lineage=lineage_for("silver"))
             return SilverResult(run_id, 0, 0, 0, 0)
 
         new_watermark = new.agg(F.max("run_id")).collect()[0][0]
@@ -134,7 +136,8 @@ def run_silver_incremental(
         if rejected.count():
             rejected.write.mode("append").parquet(rejected_path)
 
-        store.complete_layer_run(run_id, rows_in, rows_out, rows_rejected, rows_duplicates, watermark=new_watermark)
+        store.complete_layer_run(run_id, rows_in, rows_out, rows_rejected, rows_duplicates,
+                                 watermark=new_watermark, lineage=lineage_for("silver"))
         logger.info("Silver run %s: in=%d out=%d rejected=%d duplicates=%d",
                     run_id, rows_in, rows_out, rows_rejected, rows_duplicates)
         return SilverResult(run_id, rows_in, rows_out, rows_rejected, rows_duplicates)

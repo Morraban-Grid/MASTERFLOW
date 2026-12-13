@@ -7,6 +7,7 @@ from pyspark.sql import functions as F
 from pyspark.sql.types import MapType, StringType
 from pyspark.sql.utils import AnalysisException
 
+from masterflow.metadata.lineage import Edge, lineage_for
 from masterflow.spark.offsets import OffsetRanges, compute_offset_ranges
 from masterflow.utils.logging import get_logger
 
@@ -87,7 +88,8 @@ class OffsetStore(Protocol):
     def get_committed(self, topic: str) -> dict[int, int]: ...
     def start_run(self, layer: str) -> int: ...
     def complete_run(self, run_id: int, topic: str, new_offsets: dict[int, int],
-                     rows_in: int, rows_out: int, rows_rejected: int) -> None: ...
+                     rows_in: int, rows_out: int, rows_rejected: int,
+                     lineage: list[Edge] | None = None) -> None: ...
     def fail_run(self, run_id: int) -> None: ...
 
 
@@ -128,7 +130,7 @@ def run_bronze_incremental(
     try:
         if not ranges:
             logger.info("Bronze run %s: no new offsets", run_id)
-            store.complete_run(run_id, topic, {}, 0, 0, 0)
+            store.complete_run(run_id, topic, {}, 0, 0, 0, lineage=lineage_for("bronze"))
             return BronzeResult(run_id, 0, 0, 0)
 
         raw = source(ranges).cache()
@@ -151,7 +153,8 @@ def run_bronze_incremental(
             quarantine.write.mode("append").partitionBy("ingestion_date").parquet(quarantine_path)
 
         new_offsets = {p: end - 1 for p, (_, end) in ranges.items()}
-        store.complete_run(run_id, topic, new_offsets, rows_in, rows_out, rows_rejected)
+        store.complete_run(run_id, topic, new_offsets, rows_in, rows_out, rows_rejected,
+                           lineage=lineage_for("bronze"))
         logger.info("Bronze run %s: in=%d out=%d rejected=%d", run_id, rows_in, rows_out, rows_rejected)
         return BronzeResult(run_id, rows_in, rows_out, rows_rejected)
     except Exception:

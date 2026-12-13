@@ -32,11 +32,9 @@ CREATE TABLE IF NOT EXISTS public.cleaned_transactions (
     calculated_total_amount NUMERIC(14, 2)
 );
 
--- Roles, metadata (run tracking, Kafka offsets) and Gold serving schema
+-- Roles, metadata (run tracking, Kafka offsets), Gold serving schema and least-privilege grants.
+-- Role passwords are set afterwards by 20-logins.sh from environment variables.
 \i /sql/roles.sql
 \i /sql/metadata.sql
 \i /sql/gold.sql
-
--- Read-only access for analysts
-GRANT USAGE ON SCHEMA public, metadata TO analyst_ro;
-GRANT SELECT ON ALL TABLES IN SCHEMA public, metadata TO analyst_ro;
+\i /sql/grants.sql

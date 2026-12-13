@@ -98,3 +98,59 @@ def test_fail_open_runs_marks_only_running_runs_of_that_layer(store):
     assert s.fail_open_runs("silver") == 1
     status = lambda r: _scalar(engine, "SELECT status FROM metadata.pipeline_runs WHERE run_id=:r", r=r)
     assert (status(stuck), status(done), status(other)) == ("failed", "succeeded", "running")
+
+
+# ---- MET-03 / MET-AC1 / MET-AC2: lineage recorded with the run ------------
+from masterflow.metadata.lineage import lineage_for  # noqa: E402
+
+
+def _edges(engine, run_id):
+    sql = ("SELECT s.name, t.name FROM metadata.lineage l "
+           "JOIN metadata.datasets s ON s.dataset_id = l.source_dataset_id "
+           "JOIN metadata.datasets t ON t.dataset_id = l.target_dataset_id "
+           "WHERE l.run_id = :r ORDER BY 1, 2")
+    with engine.connect() as conn:
+        return [tuple(r) for r in conn.execute(text(sql), {"r": run_id})]
+
+
+def test_MET_AC1_successful_layer_run_leaves_one_succeeded_run_and_its_edges(store):
+    s, engine = store
+    run_id = s.start_run("silver")
+    s.complete_layer_run(run_id, 4, 4, 0, 0, watermark=1, lineage=lineage_for("silver"))
+
+    assert _scalar(engine, "SELECT count(*) FROM metadata.pipeline_runs WHERE status='succeeded'") == 1
+    assert _edges(engine, run_id) == [("bronze.transactions", "silver.transactions")]
+
+
+def test_MET_AC1_bronze_run_records_its_edge_together_with_the_offsets(store):
+    s, engine = store
+    run_id = s.start_run("bronze")
+    s.complete_run(run_id, "t", {0: 3}, 4, 4, 0, lineage=lineage_for("bronze"))
+    assert _edges(engine, run_id) == [("kafka.retail.transactions", "bronze.transactions")]
+    assert s.get_committed("t") == {0: 3}
+
+
+def test_MET_03_datasets_are_registered_once_across_runs(store):
+    s, engine = store
+    for _ in range(3):
+        s.complete_layer_run(s.start_run("silver"), 1, 1, 0, 0, lineage=lineage_for("silver"))
+    assert _scalar(engine, "SELECT count(*) FROM metadata.datasets WHERE name = 'silver.transactions'") == 1
+    assert _scalar(engine, "SELECT count(*) FROM metadata.lineage") == 3  # one edge per run
+
+
+def test_MET_AC2_failed_run_records_no_lineage_and_keeps_offsets(store):
+    s, engine = store
+    s.complete_run(s.start_run("bronze"), "t", {0: 9}, 1, 1, 0, lineage=lineage_for("bronze"))
+    failed = s.start_run("bronze")
+    s.fail_run(failed)
+    assert _edges(engine, failed) == []
+    assert s.get_committed("t") == {0: 9}
+    assert _scalar(engine, "SELECT status FROM metadata.pipeline_runs WHERE run_id=:r", r=failed) == "failed"
+
+
+def test_MET_06_lineage_and_completion_are_one_transaction(store):
+    s, engine = store
+    with pytest.raises(Exception):
+        s.complete_layer_run(999999, 1, 1, 0, 0, lineage=lineage_for("silver"))  # unknown run
+    assert _scalar(engine, "SELECT count(*) FROM metadata.lineage") == 0
+    assert _scalar(engine, "SELECT count(*) FROM metadata.datasets") == 0

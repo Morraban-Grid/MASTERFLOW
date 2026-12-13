@@ -23,7 +23,7 @@ def _brow(event_id, run_id, offset, quantity=1, price=10.0, discount=0.0, day=12
 
 class FakeStore:
     def __init__(self, fail_on_complete=False):
-        self.watermark, self.runs, self._next = 0, {}, 1
+        self.watermark, self.runs, self._next, self.lineage = 0, {}, 1, None
         self.fail_on_complete = fail_on_complete
 
     def get_watermark(self, layer):
@@ -34,7 +34,8 @@ class FakeStore:
         self.runs[rid] = {"status": "running"}
         return rid
 
-    def complete_layer_run(self, run_id, rows_in, rows_out, rows_rejected, rows_duplicates=0, watermark=None):
+    def complete_layer_run(self, run_id, rows_in, rows_out, rows_rejected, rows_duplicates=0, watermark=None, lineage=None):
+        self.lineage = [(src.name, tgt.name) for src, tgt in lineage or []]
         if self.fail_on_complete:
             raise RuntimeError("simulated crash before commit")
         if watermark is not None:
@@ -154,3 +155,13 @@ def test_SLV_failure_marks_run_failed_and_keeps_watermark(spark, env, tmp_path):
                                silver_path="/proc/forbidden/silver", rejected_path="/proc/forbidden/rej")
     assert store.watermark == 0
     assert list(store.runs.values())[-1]["status"] == "failed"
+
+
+def test_MET_03_silver_run_reports_its_lineage_even_without_new_data(spark, env):
+    store, add_bronze, run, read = env
+    add_bronze(_brow("a", 1, 0))
+    run()
+    assert store.lineage == [("bronze.transactions", "silver.transactions")]
+    store.lineage = None
+    run()  # nothing new
+    assert store.lineage == [("bronze.transactions", "silver.transactions")]

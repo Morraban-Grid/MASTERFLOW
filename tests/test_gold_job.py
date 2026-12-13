@@ -16,7 +16,7 @@ D10, D11, D12 = date(2026, 12, 10), date(2026, 12, 11), date(2026, 12, 12)
 
 class FakeStore:
     def __init__(self):
-        self.watermark, self.runs, self._next = 0, {}, 1
+        self.watermark, self.runs, self._next, self.lineage = 0, {}, 1, None
 
     def get_watermark(self, layer):
         return self.watermark
@@ -26,7 +26,8 @@ class FakeStore:
         self.runs[rid] = {"status": "running"}
         return rid
 
-    def complete_layer_run(self, run_id, rows_in, rows_out, rows_rejected, rows_duplicates=0, watermark=None):
+    def complete_layer_run(self, run_id, rows_in, rows_out, rows_rejected, rows_duplicates=0, watermark=None, lineage=None):
+        self.lineage = sorted((src.name, tgt.name) for src, tgt in lineage or [])
         if watermark is not None:
             self.watermark = max(self.watermark, watermark)
         self.runs[run_id] = dict(status="succeeded", rows_in=rows_in, rows_out=rows_out)
@@ -144,3 +145,17 @@ def test_GLD_02_reconciliation_failure_aborts_the_run(spark, env, monkeypatch):
     with pytest.raises(ValueError, match="reconcil"):
         run()
     assert pub.daily == {} and store.watermark == 0
+
+
+def test_MET_03_gold_run_reports_its_lineage_even_without_new_data(spark, env):
+    store, pub, add_silver, run, read_gold = env
+    expected = sorted([
+        ("silver.transactions", "gold.daily_sales"), ("silver.transactions", "gold.customer_summary"),
+        ("gold.daily_sales", "warehouse.gold.daily_sales"), ("gold.customer_summary", "warehouse.gold.customer_summary"),
+    ])
+    add_silver(_srow("a", 1, D10, 100.0, 1))
+    run()
+    assert store.lineage == expected
+    store.lineage = None
+    run()  # nothing new
+    assert store.lineage == expected
