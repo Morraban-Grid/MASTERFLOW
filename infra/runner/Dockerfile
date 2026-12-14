@@ -23,7 +23,7 @@ RUN mkdir -p /opt/spark-jars && cd /opt/spark-jars \
         org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar \
         com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar \
         org/wildfly/openssl/wildfly-openssl/1.0.7.Final/wildfly-openssl-1.0.7.Final.jar; \
-       do curl -fsSLO "$MAVEN/$path"; done
+       do curl -fsSLO --retry 6 --retry-delay 5 --retry-all-errors "$MAVEN/$path"; done
 
 COPY src ./src
 ENV PYTHONPATH=/app/src
