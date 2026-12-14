@@ -26,7 +26,7 @@ and each criterion maps to an automated test.
 | 007 | [Observability](007-observability.md) | Implemented |
 | 008 | [Batch ETL integration (retail_raw)](008-batch-etl.md) | Implemented |
 | 009 | [CI & end-to-end verification](009-ci-e2e.md) | Implemented |
-| 010 | [Data quality (Great Expectations)](010-data-quality.md) | Approved |
+| 010 | [Data quality (Great Expectations)](010-data-quality.md) | Implemented |
 | 011 | [Roadmap: dimension history, streaming Bronze](011-roadmap.md) | Draft |
 
 Requirement prefixes: `CON` constitution, `EVT` event, `BRZ` bronze, `SLV` silver, `GLD` gold,

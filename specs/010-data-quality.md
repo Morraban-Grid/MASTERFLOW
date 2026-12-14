@@ -1,6 +1,6 @@
 # 010 — Data quality
 
-Status: Approved
+Status: Implemented
 
 ## Purpose
 Catch bad data that unit tests cannot see: after the rules of spec 003 and the aggregations of spec 004 have run,
@@ -29,3 +29,6 @@ validate what is about to be written and record the outcome. Uses Great Expectat
 
 ## Implementation notes
 - Table `metadata.quality_results` is created by `infra/postgres/sql/metadata.sql`. Existing database volumes do not re-run init scripts: apply that file once (it is idempotent).
+
+## Verification
+Verified in CI on commit `9e4928c` (GitHub Actions run 49178992273): the lint/unit, Go, static and smoke jobs passed, with 9 E2E tests including DQ-AC4 against the real stack.
